@@ -39,6 +39,9 @@
   copies, graded slabs (PSA, BGS, CGC…), what you paid, collection value, wishlist and set completion. Import CSV
   exports from ManaBox, Collectr, CollX, TCGplayer and spreadsheets, or read a public Dex profile straight from its link.
   Prices refresh daily.
+- **Binders, smart folders and groups.** Binders show as real pocket pages (4, 9 or 12 per page) where you choose
+  each card's pocket and the cover. Smart folders fill themselves from rules (a game, name, set, rarity, finish,
+  language, graded or raw, a value range). Groups hold binders and smart folders.
 - **Card scanner.** Point the camera at a card: its name, number or set code is read on the phone and looked up,
   so adding a stack is tap, tap, next. Point it at a PSA slab label and the cert is looked up with PSA.
 - **Three themes:** Pastel Light, Pastel Dark and Paper & Ink.

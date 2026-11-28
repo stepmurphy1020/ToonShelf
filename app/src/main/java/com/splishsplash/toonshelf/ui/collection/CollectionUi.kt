@@ -91,6 +91,11 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.splishsplash.toonshelf.data.BinderKind
+import com.splishsplash.toonshelf.collection.SmartRule
+import com.splishsplash.toonshelf.collection.Folders
 
 /** Binder colours (soft, readable behind white text-free tiles). */
 val BinderColors = listOf(
@@ -154,9 +159,12 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
         done(n)
     }
 
-    fun addBinder(name: String, color: Int) = viewModelScope.launch { c.cards.addBinder(name, color) }
-    fun renameBinder(b: Binder, name: String, color: Int) = viewModelScope.launch { c.cards.updateBinder(b.copy(name = name.trim(), color = color)) }
+    fun addFolder(b: Binder) = viewModelScope.launch { c.cards.addFolder(b) }
+    fun updateFolder(b: Binder) = viewModelScope.launch { c.cards.updateBinder(b) }
     fun deleteBinder(b: Binder) = viewModelScope.launch { c.cards.deleteBinder(b) }
+    fun setCover(b: Binder, card: Card?) = viewModelScope.launch { c.cards.updateBinder(b.copy(coverCardId = card?.id)) }
+    /** Saves a binder's pocket arrangement (only cards that moved are written). */
+    fun savePockets(pockets: List<Card?>) = viewModelScope.launch { c.cards.saveSlots(Folders.changedSlots(pockets)) }
     fun gotIt(card: Card) = viewModelScope.launch { c.cards.update(card.copy(wishlist = false)) }
     fun dismissLink() = c.cards.dismissLinkMessage()
 }
@@ -303,7 +311,7 @@ fun CollectionPane(
                     }
                 }
                 if (!st.readOnly) item(key = "newBinder") {
-                    ToonButton(onClick = { newBinder = true }, kind = ButtonKind.OUTLINED, modifier = Modifier.fillMaxWidth()) { Text("+ New binder") }
+                    ToonButton(onClick = { newBinder = true }, kind = ButtonKind.OUTLINED, modifier = Modifier.fillMaxWidth()) { Text("+ New binder, smart folder or group") }
                 }
             }
             CollectionView.CARDS -> {
@@ -341,7 +349,7 @@ fun CollectionPane(
         }
     }
 
-    if (newBinder) BinderDialog(null, onDismiss = { newBinder = false }) { name, color -> vm.addBinder(name, color); newBinder = false }
+    if (newBinder) FolderDialog(null, st.binders, onDismiss = { newBinder = false }) { b -> vm.addFolder(b); newBinder = false }
 }
 
 @Composable
@@ -384,7 +392,7 @@ private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, refreshing
 }
 
 @Composable
-private fun BinderTile(t: BinderSummary, modifier: Modifier, onClick: () -> Unit) {
+fun BinderTile(t: BinderSummary, modifier: Modifier, onClick: () -> Unit) {
     val s = LocalToonStyle.current
     val color = t.binder?.let { BinderColors[it.color.mod(BinderColors.size)] } ?: MaterialTheme.colorScheme.surfaceVariant
     ToonCard(modifier, onClick = onClick) {
@@ -397,7 +405,12 @@ private fun BinderTile(t: BinderSummary, modifier: Modifier, onClick: () -> Unit
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(t.binder?.name ?: "Not in a binder", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${t.cards} card${if (t.cards == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val kindLine = when (t.binder?.kind) {
+                        BinderKind.GROUP -> "Group · ${t.folders} folder${if (t.folders == 1) "" else "s"} · "
+                        BinderKind.SMART -> "Smart · "
+                        else -> ""
+                    }
+                    Text("$kindLine${t.cards} card${if (t.cards == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(formatMoney(t.value), style = MaterialTheme.typography.labelLarge.merge(TabularNums))
                 }
             }
@@ -425,31 +438,150 @@ private fun SetRow(s: SetProgress) {
     }
 }
 
-/** Create or edit a binder: name and colour. */
+/** Pocket layouts offered for binders: columns × rows. */
+val PocketLayouts = listOf(2 to 2, 3 to 3, 4 to 3)
+
+/**
+ * Create or edit a binder, smart folder or group: name, colour, which group it sits in, a binder's
+ * pocket layout, and a smart folder's rules. The kind is fixed when editing.
+ */
 @Composable
-fun BinderDialog(binder: Binder?, onDismiss: () -> Unit, onSave: (String, Int) -> Unit) {
-    var name by remember { mutableStateOf(binder?.name.orEmpty()) }
-    var color by remember { mutableIntStateOf(binder?.color ?: 0) }
+fun FolderDialog(
+    folder: Binder?,
+    groups: List<Binder>,
+    onDismiss: () -> Unit,
+    startKind: BinderKind = BinderKind.BINDER,
+    startParent: Long? = null,
+    onSave: (Binder) -> Unit,
+) {
+    var kind by remember { mutableStateOf(folder?.kind ?: startKind) }
+    var name by remember { mutableStateOf(folder?.name.orEmpty()) }
+    var color by remember { mutableIntStateOf(folder?.color ?: 0) }
+    var parent by remember { mutableStateOf(folder?.parentId ?: startParent) }
+    var layout by remember { mutableStateOf((folder?.columns ?: 3) to (folder?.rows ?: 3)) }
+    var rule by remember { mutableStateOf(SmartRule.decode(folder?.rule)) }
+    var minText by remember { mutableStateOf(rule.minValue?.let { "%.2f".format(it) }.orEmpty()) }
+    var maxText by remember { mutableStateOf(rule.maxValue?.let { "%.2f".format(it) }.orEmpty()) }
+    val choosableGroups = groups.filter { it.kind == BinderKind.GROUP && it.id != folder?.id }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (binder == null) "New binder" else "Edit binder") },
+        title = { Text(if (folder == null) "New ${kind.label.lowercase()}" else "Edit ${kind.label.lowercase()}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, placeholder = { Text("e.g. Charizards, Trade binder") })
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (folder == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BinderKind.entries.forEach { k -> ToonChip(selected = kind == k, onClick = { kind = k }, label = k.label) }
+                }
+                Text(
+                    when (kind) {
+                        BinderKind.BINDER -> "Holds the cards you put in it, on pocket pages you can arrange."
+                        BinderKind.SMART -> "Fills itself with every card that matches the rules below, wherever the card is kept."
+                        BinderKind.GROUP -> "Holds binders and smart folders, like a shelf or a box."
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("Name") }, singleLine = true,
+                    placeholder = {
+                        Text(
+                            when (kind) {
+                                BinderKind.BINDER -> "e.g. Trade binder"
+                                BinderKind.SMART -> "e.g. All my Charizards"
+                                BinderKind.GROUP -> "e.g. Pokémon"
+                            }
+                        )
+                    },
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BinderColors.forEachIndexed { i, c ->
                         Surface(
                             onClick = { color = i }, shape = CircleShape, color = c,
-                            modifier = Modifier.width(28.dp).aspectRatio(1f).let { m ->
+                            modifier = Modifier.width(26.dp).aspectRatio(1f).let { m ->
                                 if (color == i) m.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else m
                             },
                         ) {}
                     }
                 }
+                if (kind == BinderKind.BINDER) {
+                    Text("Pockets per page", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PocketLayouts.forEach { l ->
+                            ToonChip(selected = layout == l, onClick = { layout = l }, label = "${l.first * l.second} (${l.first}×${l.second})")
+                        }
+                    }
+                }
+                if (kind != BinderKind.GROUP && choosableGroups.isNotEmpty()) {
+                    Text("In group", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ToonChip(selected = parent == null, onClick = { parent = null }, label = "None")
+                        choosableGroups.forEach { g -> ToonChip(selected = parent == g.id, onClick = { parent = g.id }, label = g.name) }
+                    }
+                }
+                if (kind == BinderKind.SMART) SmartRuleFields(rule, { rule = it }, minText, { minText = it }, maxText, { maxText = it })
             }
         },
-        confirmButton = { ToonButton(onClick = { if (name.isNotBlank()) onSave(name, color) }, enabled = name.isNotBlank(), small = true) { Text("Save") } },
+        confirmButton = {
+            ToonButton(
+                onClick = {
+                    val r = rule.copy(minValue = minText.replace(',', '.').toDoubleOrNull(), maxValue = maxText.replace(',', '.').toDoubleOrNull())
+                    val base = folder ?: Binder(name = name)
+                    onSave(
+                        base.copy(
+                            name = name.trim(), color = color, kind = kind,
+                            parentId = if (kind == BinderKind.GROUP) null else parent,
+                            rule = if (kind == BinderKind.SMART) r.encode() else null,
+                            columns = layout.first, rows = layout.second,
+                        )
+                    )
+                },
+                enabled = name.isNotBlank(), small = true,
+            ) { Text("Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
+/** A smart folder's rules; any left blank match everything. */
+@Composable
+private fun SmartRuleFields(
+    rule: SmartRule, onRule: (SmartRule) -> Unit,
+    minText: String, onMin: (String) -> Unit, maxText: String, onMax: (String) -> Unit,
+) {
+    Text("Rules", style = MaterialTheme.typography.titleSmall)
+    Text(
+        "Leave a rule empty to match everything. Text matches anywhere, so \"char\" finds Charizard.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ToonChip(selected = rule.game == null, onClick = { onRule(rule.copy(game = null)) }, label = "Any game")
+        CardGame.entries.forEach { g -> ToonChip(selected = rule.game == g, onClick = { onRule(rule.copy(game = g)) }, label = g.label) }
+    }
+    OutlinedTextField(rule.name, { onRule(rule.copy(name = it)) }, label = { Text("Name or player has") }, singleLine = true)
+    OutlinedTextField(rule.set, { onRule(rule.copy(set = it)) }, label = { Text("Set name or code has") }, singleLine = true)
+    OutlinedTextField(rule.rarity, { onRule(rule.copy(rarity = it)) }, label = { Text("Rarity has") }, singleLine = true)
+    OutlinedTextField(rule.language, { onRule(rule.copy(language = it)) }, label = { Text("Language") }, singleLine = true, placeholder = { Text("e.g. Japanese") })
+    Text("Finish", style = MaterialTheme.typography.labelLarge)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ToonChip(selected = rule.finish == null, onClick = { onRule(rule.copy(finish = null)) }, label = "Any")
+        CardFinish.entries.forEach { f -> ToonChip(selected = rule.finish == f, onClick = { onRule(rule.copy(finish = f)) }, label = f.label) }
+    }
+    Text("Graded", style = MaterialTheme.typography.labelLarge)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(null to "Either", true to "Graded only", false to "Raw only").forEach { (v, l) ->
+            ToonChip(selected = rule.graded == v, onClick = { onRule(rule.copy(graded = v)) }, label = l)
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            minText, onMin, Modifier.weight(1f), label = { Text("Worth over $") }, singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+        )
+        OutlinedTextField(
+            maxText, onMax, Modifier.weight(1f), label = { Text("Under $") }, singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+        )
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Wishlist cards instead of owned", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        androidx.compose.material3.Switch(checked = rule.wishlist, onCheckedChange = { onRule(rule.copy(wishlist = it)) })
+    }
+}

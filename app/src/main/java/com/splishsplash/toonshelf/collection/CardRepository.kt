@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.splishsplash.toonshelf.ToonShelfApp
 import com.splishsplash.toonshelf.data.Binder
+import com.splishsplash.toonshelf.data.BinderKind
 import com.splishsplash.toonshelf.data.Card
 import com.splishsplash.toonshelf.data.CardFinish
 import com.splishsplash.toonshelf.data.CardGame
@@ -159,25 +160,35 @@ class CardRepository(
         onChanged()
     }
 
-    suspend fun addBinder(name: String, color: Int): Long {
+    suspend fun addBinder(name: String, color: Int): Long = addFolder(Binder(name = name, color = color))
+
+    /** A new binder, smart folder or group, placed after the others. */
+    suspend fun addFolder(b: Binder): Long {
         val all = dao.getBinders()
-        val id = dao.insertBinder(Binder(name = name.trim(), color = color, sortOrder = (all.maxOfOrNull { it.sortOrder } ?: 0) + 1, createdAt = System.currentTimeMillis()))
+        val id = dao.insertBinder(b.copy(id = 0, name = b.name.trim(), sortOrder = (all.maxOfOrNull { it.sortOrder } ?: 0) + 1, createdAt = System.currentTimeMillis()))
         onChanged()
         return id
     }
 
+    /** Saves where cards sit in their binder's pages. */
+    suspend fun saveSlots(cards: List<Card>) {
+        if (cards.isEmpty()) return
+        dao.updateAll(cards)
+        onChanged()
+    }
+
     suspend fun updateBinder(b: Binder) { dao.updateBinder(b); onChanged() }
 
-    /** Removes the binder; its cards stay in the collection with no binder. */
+    /** Removes the folder. A binder's cards stay in the collection with no binder; a group's folders move to the top level. */
     suspend fun deleteBinder(b: Binder) {
-        db.withTransaction { dao.unbind(b.id); dao.deleteBinder(b) }
+        db.withTransaction { dao.unbind(b.id); dao.ungroup(b.id); dao.deleteBinder(b) }
         onChanged()
     }
 
     /** Imported cards: binders are created (or reused) by name; then they're matched to the databases. */
     suspend fun importDrafts(drafts: List<CardDraft>): Int {
         val inserted = db.withTransaction {
-            val byName = dao.getBinders().associateBy { it.name.lowercase() }.toMutableMap()
+            val byName = dao.getBinders().filter { it.kind == BinderKind.BINDER }.associateBy { it.name.lowercase() }.toMutableMap()
             var order = (byName.values.maxOfOrNull { it.sortOrder } ?: 0)
             val cards = drafts.map { d ->
                 val binderId = d.binderName?.takeIf { it.isNotBlank() }?.let { n ->
@@ -197,11 +208,22 @@ class CardRepository(
     /** Restores cards and binders from a ToonShelf backup, skipping ones already here. */
     suspend fun restore(cards: List<Card>, binders: List<Binder>): Int {
         val added = db.withTransaction {
-            val existingBinders = dao.getBinders().associateBy { it.name.lowercase() }.toMutableMap()
+            val existingBinders = dao.getBinders().associateBy { it.kind.name + "|" + it.name.lowercase() }.toMutableMap()
             val binderMap = HashMap<Long, Long>()
+            val inserted = ArrayList<Binder>()
             for (b in binders) {
-                val id = existingBinders[b.name.lowercase()]?.id ?: dao.insertBinder(b.copy(id = 0)).also { existingBinders[b.name.lowercase()] = b.copy(id = it) }
+                val key = b.kind.name + "|" + b.name.lowercase()
+                val id = existingBinders[key]?.id ?: dao.insertBinder(b.copy(id = 0, parentId = null, coverCardId = null)).also {
+                    val nb = b.copy(id = it)
+                    existingBinders[key] = nb
+                    inserted += nb
+                }
                 binderMap[b.id] = id
+            }
+            // Groups are re-linked once every folder has its new id.
+            for (b in inserted) {
+                val parent = b.parentId?.let(binderMap::get)
+                if (parent != null) dao.updateBinder(b.copy(parentId = parent, coverCardId = null))
             }
             val have = dao.getAll().map { identity(it) }.toHashSet()
             val fresh = cards.map { it.copy(id = 0, binderId = it.binderId?.let(binderMap::get)) }.filter { identity(it) !in have }

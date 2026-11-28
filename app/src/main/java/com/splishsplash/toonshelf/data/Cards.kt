@@ -158,6 +158,8 @@ data class Card(
     val notes: String = "",
     val addedAt: Long = 0,
     val updatedAt: Long = 0,
+    /** Pocket in its binder's pages (0 = first pocket of page 1); null = next free pocket. */
+    val slot: Int? = null,
 ) {
     /** Value of one copy: your own value, else market, else what you paid. */
     val unitValue: Double? get() = manualValue ?: marketPrice ?: purchasePrice
@@ -171,6 +173,20 @@ data class Card(
         ).joinToString(" · ")
 }
 
+/** What a folder in the Collection tab is. */
+enum class BinderKind(val label: String) {
+    /** Holds cards you put in it, laid out in pocket pages. */
+    BINDER("Binder"),
+    /** Fills itself with every card matching its rules. */
+    SMART("Smart folder"),
+    /** Holds binders and smart folders. */
+    GROUP("Group");
+
+    companion object {
+        fun fromName(name: String?): BinderKind = entries.firstOrNull { it.name == name } ?: BINDER
+    }
+}
+
 @Entity(tableName = "binders")
 data class Binder(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -179,7 +195,19 @@ data class Binder(
     val color: Int = 0,
     val sortOrder: Int = 0,
     val createdAt: Long = 0,
-)
+    val kind: BinderKind = BinderKind.BINDER,
+    /** The group this sits in, if any. */
+    val parentId: Long? = null,
+    /** A smart folder's rules, as JSON (see SmartRule). */
+    val rule: String? = null,
+    /** Pockets per page: columns × rows (2×2, 3×3 or 4×3). */
+    val columns: Int = 3,
+    val rows: Int = 3,
+    /** The card shown on the binder's tile; null = its most valuable card. */
+    val coverCardId: Long? = null,
+) {
+    val pocketsPerPage: Int get() = (columns * rows).coerceAtLeast(1)
+}
 
 /** Money, USD: "$1,234.50". */
 fun formatMoney(v: Double?): String = if (v == null) "–" else "$" + String.format(java.util.Locale.US, "%,.2f", v)

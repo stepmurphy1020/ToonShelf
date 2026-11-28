@@ -197,6 +197,7 @@ fun ToonShelfNav() {
                 onBack = { nav.popBackStack() },
                 onOpenCard = { cid -> nav.navigate("card/$cid") },
                 onAddCard = { nav.navigate("card/edit?id=0&binder=${id ?: -1}") },
+                onOpenBinder = { child -> nav.navigate("binder/${child ?: -1}") },
             )
         }
         composable("card/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
@@ -261,6 +262,7 @@ fun ToonShelfNav() {
                 onBack = { nav.popBackStack() },
                 onOpenCard = { cid -> nav.navigate("friend/$owner/card/$cid") },
                 onAddCard = {},
+                onOpenBinder = { child -> nav.navigate("friend/$owner/binder/${child ?: -1}") },
             )
         }
         composable(

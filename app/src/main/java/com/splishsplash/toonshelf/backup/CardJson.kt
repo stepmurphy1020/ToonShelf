@@ -1,6 +1,7 @@
 package com.splishsplash.toonshelf.backup
 
 import com.splishsplash.toonshelf.data.Binder
+import com.splishsplash.toonshelf.data.BinderKind
 import com.splishsplash.toonshelf.data.Card
 import com.splishsplash.toonshelf.data.CardCondition
 import com.splishsplash.toonshelf.data.CardFinish
@@ -44,10 +45,13 @@ object CardJson {
         put("notes", c.notes)
         put("addedAt", c.addedAt)
         put("updatedAt", c.updatedAt)
+        put("slot", c.slot ?: JSONObject.NULL)
     }
 
     fun binder(b: Binder): JSONObject = JSONObject().put("id", b.id).put("name", b.name).put("color", b.color)
         .put("sortOrder", b.sortOrder).put("createdAt", b.createdAt)
+        .put("kind", b.kind.name).put("parentId", b.parentId ?: JSONObject.NULL).put("rule", b.rule ?: JSONObject.NULL)
+        .put("columns", b.columns).put("rows", b.rows).put("coverCardId", b.coverCardId ?: JSONObject.NULL)
 
     private fun JSONObject.str(n: String): String? = if (!has(n) || isNull(n)) null else optString(n).ifEmpty { null }
     private fun JSONObject.dbl(n: String): Double? = if (!has(n) || isNull(n)) null else optDouble(n).takeIf { !it.isNaN() }
@@ -67,12 +71,15 @@ object CardJson {
         grader = Grader.fromName(o.str("grader")), grade = o.str("grade"), certNumber = o.str("certNumber"),
         binderId = o.lng("binderId"), wishlist = o.optBoolean("wishlist"),
         year = o.str("year"), subject = o.str("subject"), team = o.str("team"), notes = o.optString("notes"),
-        addedAt = o.optLong("addedAt"), updatedAt = o.optLong("updatedAt"),
+        addedAt = o.optLong("addedAt"), updatedAt = o.optLong("updatedAt"), slot = o.int("slot"),
     )
 
     fun parseBinder(o: JSONObject): Binder? = Binder(
         id = o.optLong("id"), name = o.str("name") ?: return null, color = o.optInt("color"),
         sortOrder = o.optInt("sortOrder"), createdAt = o.optLong("createdAt"),
+        // Older files have plain binders only.
+        kind = BinderKind.fromName(o.str("kind")), parentId = o.lng("parentId"), rule = o.str("rule"),
+        columns = o.optInt("columns", 3).coerceIn(1, 6), rows = o.optInt("rows", 3).coerceIn(1, 6), coverCardId = o.lng("coverCardId"),
     )
 
     /** Cards and binders from a backup or shared shelf; empty when the file has none. */

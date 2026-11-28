@@ -6,7 +6,7 @@ import com.splishsplash.toonshelf.data.CardGame
 
 // Pure summaries for the Collection tab (yours or a friend's); unit-tested on the JVM.
 
-data class BinderSummary(val binder: Binder?, val cards: Int, val value: Double, val cover: Card?)
+data class BinderSummary(val binder: Binder?, val cards: Int, val value: Double, val cover: Card?, val folders: Int = 0)
 
 data class SetProgress(
     val game: CardGame,
@@ -48,15 +48,14 @@ fun summarize(cards: List<Card>): CollectionSummary {
 }
 
 /** One tile per binder (in order), plus "Not in a binder" when some cards have none. */
-fun binderSummaries(cards: List<Card>, binders: List<Binder>): List<BinderSummary> {
-    val owned = cards.filter { !it.wishlist }
-    val byBinder = owned.groupBy { it.binderId }
-    val known = binders.map { b ->
-        val list = byBinder[b.id].orEmpty()
-        BinderSummary(b, list.sumOf { it.quantity }, list.sumOf { it.totalValue }, list.maxByOrNull { it.unitValue ?: 0.0 })
+/** One tile per folder in [shown] (default: the top level), plus "Not in a binder" when [withLoose]. */
+fun binderSummaries(cards: List<Card>, binders: List<Binder>, shown: List<Binder> = Folders.topLevel(binders), withLoose: Boolean = true): List<BinderSummary> {
+    val known = shown.map { b ->
+        val list = Folders.cardsIn(b, cards, binders)
+        BinderSummary(b, list.sumOf { it.quantity }, list.sumOf { it.totalValue }, Folders.cover(b, list), Folders.childrenOf(b, binders).size)
     }
-    val loose = owned.filter { c -> c.binderId == null || binders.none { it.id == c.binderId } }
-    return known + if (loose.isNotEmpty()) listOf(
+    val loose = Folders.loose(cards, binders)
+    return known + if (withLoose && loose.isNotEmpty()) listOf(
         BinderSummary(null, loose.sumOf { it.quantity }, loose.sumOf { it.totalValue }, loose.maxByOrNull { it.unitValue ?: 0.0 })
     ) else emptyList()
 }

@@ -108,6 +108,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import com.splishsplash.toonshelf.data.BinderKind
+import com.splishsplash.toonshelf.collection.Folders
+import com.splishsplash.toonshelf.collection.SmartRule
+import com.splishsplash.toonshelf.collection.binderSummaries
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
+import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
@@ -119,77 +132,231 @@ internal fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () 
     )
 }
 
-// ============================================================================ binder page
+// ============================================================================ binder / smart folder / group
 
-/** A binder (or "Not in a binder" when [binderId] is null) laid out as a 3-pocket page. */
+/**
+ * One folder: a binder's pocket pages (or a plain grid), a smart folder's matching cards, a group's
+ * folders, or "Not in a binder" when [binderId] is null.
+ */
 @Composable
-fun BinderScreen(vm: CollectionViewModel, binderId: Long?, onBack: () -> Unit, onOpenCard: (Long) -> Unit, onAddCard: () -> Unit) {
+fun BinderScreen(
+    vm: CollectionViewModel,
+    binderId: Long?,
+    onBack: () -> Unit,
+    onOpenCard: (Long) -> Unit,
+    onAddCard: () -> Unit,
+    onOpenBinder: (Long?) -> Unit = {},
+) {
     val st by vm.state.collectAsStateWithLifecycle()
-    var sort by rememberSaveable { mutableStateOf(CardSort.SET) }
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var newInGroup by remember { mutableStateOf(false) }
+    var showPages by rememberSaveable { mutableStateOf(true) }
     val binder = st.binders.firstOrNull { it.id == binderId }
-    val cards = sortCards(
-        st.cards.filter { !it.wishlist && (if (binderId == null) it.binderId == null || st.binders.none { b -> b.id == it.binderId } else it.binderId == binderId) },
-        sort,
-    )
+    val cards = if (binder == null) Folders.loose(st.cards, st.binders) else Folders.cardsIn(binder, st.cards, st.binders)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackBar(binder?.name ?: "Not in a binder", onBack) {
                 if (!st.readOnly && binder != null) {
-                    IconButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, "Edit binder") }
-                    IconButton(onClick = { deleting = true }) { Icon(Icons.Default.Delete, "Delete binder") }
+                    IconButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, "Edit ${binder.kind.label.lowercase()}") }
+                    IconButton(onClick = { deleting = true }) { Icon(Icons.Default.Delete, "Delete ${binder.kind.label.lowercase()}") }
                 }
             }
         },
     ) { pad ->
-        LazyVerticalGrid(
-            GridCells.Fixed(3), Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(span = { GridItemSpan(3) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "${cards.sumOf { it.quantity }} cards · ${formatMoney(cards.sumOf { it.totalValue })}",
-                        style = MaterialTheme.typography.titleSmall.merge(TabularNums),
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(CardSort.entries) { s -> ToonChip(selected = sort == s, onClick = { sort = s }, label = s.label) }
-                    }
-                    if (!st.readOnly) ToonButton(onClick = onAddCard, small = true, kind = ButtonKind.OUTLINED) { Text("+ Add a card here") }
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "${cards.sumOf { it.quantity }} cards · ${formatMoney(cards.sumOf { it.totalValue })}",
+                    style = MaterialTheme.typography.titleSmall.merge(TabularNums),
+                )
+                if (binder?.kind == BinderKind.SMART) Text(
+                    "Fills itself: " + SmartRule.decode(binder.rule).describe(),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (binder?.kind == BinderKind.BINDER) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToonChip(selected = showPages, onClick = { showPages = true }, label = "Pages")
+                    ToonChip(selected = !showPages, onClick = { showPages = false }, label = "Grid")
                 }
             }
-            items(cards, key = { it.id }) { c ->
-                Column(Modifier.fillMaxWidth()) {
-                    Box {
-                        Box(Modifier.fillMaxWidth()) {
-                            CardImage(c, Modifier.fillMaxWidth())
-                        }
-                        androidx.compose.material3.Surface(
-                            onClick = { onOpenCard(c.id) }, color = Color.Transparent, modifier = Modifier.matchParentSize(),
-                        ) {}
-                        if (c.quantity > 1) com.splishsplash.toonshelf.ui.components.Tag(
-                            "×${c.quantity}", MaterialTheme.colorScheme.tertiaryContainer, Modifier.align(Alignment.TopEnd).padding(4.dp),
-                        )
-                        if (c.isGraded) com.splishsplash.toonshelf.ui.components.Tag(
-                            "${c.grader?.label} ${c.grade}", MaterialTheme.colorScheme.secondaryContainer, Modifier.align(Alignment.BottomStart).padding(4.dp),
-                        )
-                    }
-                    Text(c.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(formatMoney(c.unitValue), style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            when {
+                binder?.kind == BinderKind.GROUP -> GroupContents(st, binder, onOpenBinder, onNewFolder = { newInGroup = true })
+                binder?.kind == BinderKind.BINDER && showPages -> BinderPages(binder, cards, st.readOnly, vm, onOpenCard, onAddCard)
+                else -> CardGrid(cards, st.readOnly, onOpenCard, onAddCard = if (binder?.kind == BinderKind.SMART || st.readOnly) null else onAddCard)
             }
         }
     }
-    if (editing && binder != null) BinderDialog(binder, onDismiss = { editing = false }) { n, col -> vm.renameBinder(binder, n, col); editing = false }
+    if (editing && binder != null) FolderDialog(binder, st.binders, onDismiss = { editing = false }) { b -> vm.updateFolder(b); editing = false }
+    if (newInGroup && binder != null) FolderDialog(null, st.binders, onDismiss = { newInGroup = false }, startParent = binder.id) { b ->
+        vm.addFolder(if (b.kind == BinderKind.GROUP) b else b.copy(parentId = binder.id)); newInGroup = false
+    }
     if (deleting && binder != null) AlertDialog(
         onDismissRequest = { deleting = false },
         title = { Text("Delete ${binder.name}?") },
-        text = { Text("The binder goes away; its cards stay in your collection under \"Not in a binder\".") },
-        confirmButton = { ToonButton(onClick = { vm.deleteBinder(binder); deleting = false; onBack() }, small = true) { Text("Delete binder") } },
+        text = {
+            Text(
+                when (binder.kind) {
+                    BinderKind.BINDER -> "The binder goes away; its cards stay in your collection under \"Not in a binder\"."
+                    BinderKind.SMART -> "The smart folder goes away. It doesn't hold cards, so none are removed."
+                    BinderKind.GROUP -> "The group goes away; its binders and smart folders move back to the Collection tab."
+                }
+            )
+        },
+        confirmButton = { ToonButton(onClick = { vm.deleteBinder(binder); deleting = false; onBack() }, small = true) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
     )
+}
+
+/** A group: its binders and smart folders as tiles. */
+@Composable
+private fun GroupContents(st: CollectionState, group: Binder, onOpenBinder: (Long?) -> Unit, onNewFolder: () -> Unit) {
+    val tiles = binderSummaries(st.cards, st.binders, shown = Folders.childrenOf(group, st.binders), withLoose = false)
+    LazyColumn(
+        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (tiles.isEmpty()) item {
+            Text(
+                "Nothing in this group yet. Add a binder or smart folder here, or edit an existing one and pick this group.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        items(tiles.chunked(2)) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { t -> BinderTile(t, Modifier.weight(1f)) { onOpenBinder(t.binder?.id) } }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (!st.readOnly) item {
+            ToonButton(onClick = onNewFolder, kind = ButtonKind.OUTLINED, modifier = Modifier.fillMaxWidth()) { Text("+ New folder in this group") }
+        }
+    }
+}
+
+/** Every card in a three-column grid, sortable. */
+@Composable
+private fun CardGrid(cards: List<Card>, readOnly: Boolean, onOpenCard: (Long) -> Unit, onAddCard: (() -> Unit)?) {
+    var sort by rememberSaveable { mutableStateOf(CardSort.SET) }
+    val sorted = sortCards(cards, sort)
+    LazyVerticalGrid(
+        GridCells.Fixed(3), Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(span = { GridItemSpan(3) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CardSort.entries) { s -> ToonChip(selected = sort == s, onClick = { sort = s }, label = s.label) }
+                }
+                if (!readOnly && onAddCard != null) ToonButton(onClick = onAddCard, small = true, kind = ButtonKind.OUTLINED) { Text("+ Add a card here") }
+            }
+        }
+        items(sorted, key = { it.id }) { c ->
+            Column(Modifier.fillMaxWidth()) {
+                Box {
+                    Box(Modifier.fillMaxWidth()) { CardImage(c, Modifier.fillMaxWidth()) }
+                    androidx.compose.material3.Surface(onClick = { onOpenCard(c.id) }, color = Color.Transparent, modifier = Modifier.matchParentSize()) {}
+                    PocketTags(c)
+                }
+                Text(c.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(formatMoney(c.unitValue), style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.PocketTags(c: Card) {
+    if (c.quantity > 1) com.splishsplash.toonshelf.ui.components.Tag(
+        "×${c.quantity}", MaterialTheme.colorScheme.tertiaryContainer, Modifier.align(Alignment.TopEnd).padding(4.dp),
+    )
+    if (c.isGraded) com.splishsplash.toonshelf.ui.components.Tag(
+        "${c.grader?.label} ${c.grade}", MaterialTheme.colorScheme.secondaryContainer, Modifier.align(Alignment.BottomStart).padding(4.dp),
+    )
+}
+
+/**
+ * A binder as real pages of pockets you swipe through. In Arrange mode, tap a card and then the
+ * pocket it should go to (cards swap places); "Use as cover" puts the picked card on the binder's tile.
+ */
+@Composable
+private fun BinderPages(binder: Binder, cards: List<Card>, readOnly: Boolean, vm: CollectionViewModel, onOpenCard: (Long) -> Unit, onAddCard: () -> Unit) {
+    val per = binder.pocketsPerPage
+    var pockets by remember(cards, per) { mutableStateOf(Folders.pockets(cards, per)) }
+    var arranging by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Int?>(null) }
+    val pageCount = (pockets.size / per).coerceAtLeast(1)
+    val pager = androidx.compose.foundation.pager.rememberPagerState { pageCount }
+    val colour = BinderColors[binder.color.mod(BinderColors.size)]
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Page ${pager.currentPage + 1} of $pageCount", Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!readOnly) {
+                val pickedCard = picked?.let { pockets.getOrNull(it) }
+                if (arranging && pickedCard != null) TextButton(onClick = { vm.setCover(binder, pickedCard); picked = null }) {
+                    Text(if (binder.coverCardId == pickedCard.id) "It's the cover" else "Use as cover")
+                }
+                TextButton(onClick = { arranging = !arranging; picked = null }) { Text(if (arranging) "Done" else "Arrange") }
+            }
+        }
+        if (arranging) Text(
+            if (picked == null) "Tap a card, then tap the pocket to move it to. Swipe for other pages."
+            else "Now tap the pocket to move it to (a card there swaps places).",
+            Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary,
+        )
+        androidx.compose.foundation.pager.HorizontalPager(
+            pager, Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp), pageSpacing = 12.dp,
+        ) { page ->
+            Box(Modifier.fillMaxSize().padding(vertical = 8.dp), contentAlignment = Alignment.TopCenter) {
+                Column(
+                    Modifier
+                        .aspectRatio(binder.columns * 63f / (binder.rows * 88f), matchHeightConstraintsFirst = false)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(lerp(colour, MaterialTheme.colorScheme.surface, 0.82f))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (r in 0 until binder.rows) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (col in 0 until binder.columns) {
+                            val i = page * per + r * binder.columns + col
+                            val card = pockets.getOrNull(i)
+                            val isPicked = picked == i
+                            Box(
+                                Modifier.weight(1f).fillMaxHeight()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                                    .border(if (isPicked) 3.dp else 1.dp, if (isPicked) MaterialTheme.colorScheme.primary else colour.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        when {
+                                            !arranging -> card?.let { onOpenCard(it.id) }
+                                            picked == null -> if (card != null) picked = i
+                                            else -> {
+                                                pockets = Folders.move(pockets, picked!!, i)
+                                                vm.savePockets(pockets)
+                                                picked = null
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (card != null) {
+                                    CardImage(card, Modifier.fillMaxSize().padding(2.dp), corner = 5)
+                                    PocketTags(card)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!readOnly && !arranging) ToonButton(
+            onClick = onAddCard, small = true, kind = ButtonKind.OUTLINED,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth(),
+        ) { Text("+ Add a card here") }
+    }
 }
 
 // ============================================================================ card detail
@@ -310,7 +477,8 @@ data class CardForm(
 class CardEditViewModel(private val c: AppContainer, private val editId: Long, binder: Long?, wish: Boolean, game: CardGame?) : ViewModel() {
     private val _form = MutableStateFlow(CardForm(binderId = binder, wishlist = wish, game = game ?: CardGame.fromName(lastGame())))
     val form: StateFlow<CardForm> = _form.asStateFlow()
-    val binders = c.cards.binders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val binders = c.cards.binders.map { all -> all.filter { it.kind == BinderKind.BINDER } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Search state: null = not searching; results otherwise. */
     data class Search(val query: String = "", val loading: Boolean = false, val results: List<CardResult> = emptyList(), val error: String? = null)
@@ -436,6 +604,8 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
             grader = if (f.graded) f.grader else null, grade = if (f.graded) f.grade.trim().ifEmpty { null } else null,
             certNumber = if (f.graded) f.cert.trim().ifEmpty { null } else null,
             binderId = if (f.wishlist) null else f.binderId, wishlist = f.wishlist, notes = f.notes.trim(),
+            // Moved to another binder: it takes the next free pocket there.
+            slot = if ((if (f.wishlist) null else f.binderId) == base.binderId) base.slot else null,
             imageUri = f.photo ?: base.imageUri,
             // A different finish on an existing card: its market price follows the finish.
             marketPrice = if (f.base != null && f.base.finish != f.finish) null else base.marketPrice,

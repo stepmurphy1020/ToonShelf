@@ -60,6 +60,12 @@ class Converters {
     fun toGrader(value: String?): Grader? = Grader.fromName(value)
 
     @TypeConverter
+    fun fromBinderKind(k: BinderKind): String = k.name
+
+    @TypeConverter
+    fun toBinderKind(value: String): BinderKind = BinderKind.fromName(value)
+
+    @TypeConverter
     fun fromStatus(status: ReadStatus): String = status.name
 
     @TypeConverter
@@ -103,7 +109,7 @@ interface ComicDao {
     suspend fun deleteIds(ids: List<Long>)
 }
 
-@Database(entities = [Comic::class, Card::class, Binder::class], version = 6, exportSchema = false)
+@Database(entities = [Comic::class, Card::class, Binder::class], version = 7, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class ToonDatabase : RoomDatabase() {
     abstract fun comics(): ComicDao
@@ -112,7 +118,7 @@ abstract class ToonDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): ToonDatabase =
             Room.databaseBuilder(context, ToonDatabase::class.java, "toonshelf.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 // One database file (no -wal side file), so Android's app backup always copies a complete shelf.
                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                 .build()
@@ -155,6 +161,19 @@ abstract class ToonDatabase : RoomDatabase() {
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 CARD_TABLES.forEach(db::execSQL)
+            }
+        }
+
+        /** Binders gain kinds (binder / smart folder / group), groups, pocket layouts and covers; cards gain a pocket. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `binders` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'BINDER'")
+                db.execSQL("ALTER TABLE `binders` ADD COLUMN `parentId` INTEGER")
+                db.execSQL("ALTER TABLE `binders` ADD COLUMN `rule` TEXT")
+                db.execSQL("ALTER TABLE `binders` ADD COLUMN `columns` INTEGER NOT NULL DEFAULT 3")
+                db.execSQL("ALTER TABLE `binders` ADD COLUMN `rows` INTEGER NOT NULL DEFAULT 3")
+                db.execSQL("ALTER TABLE `binders` ADD COLUMN `coverCardId` INTEGER")
+                db.execSQL("ALTER TABLE `cards` ADD COLUMN `slot` INTEGER")
             }
         }
 
@@ -220,6 +239,10 @@ interface CardDao {
     suspend fun deleteBinder(b: Binder)
 
     /** Deleting a binder keeps its cards: they move to "No binder". */
-    @Query("UPDATE cards SET binderId = NULL WHERE binderId = :binderId")
+    @Query("UPDATE cards SET binderId = NULL, slot = NULL WHERE binderId = :binderId")
     suspend fun unbind(binderId: Long)
+
+    /** Deleting a group moves its folders to the top level. */
+    @Query("UPDATE binders SET parentId = NULL WHERE parentId = :groupId")
+    suspend fun ungroup(groupId: Long)
 }
