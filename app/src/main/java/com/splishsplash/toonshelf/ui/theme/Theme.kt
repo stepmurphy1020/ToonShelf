@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 
 private val Ink = Color(0xFF1A1A1A)
 
@@ -166,6 +168,55 @@ private val PaperStatus = StatusColors(
     dropped = Ink, planToRead = Color(0xFFCDE2FF),
 )
 
+private val GreenStatus = StatusColors(
+    reading = Color(0xFF3DFF7A), completed = Color(0xFFB8FFCB), onHold = Color(0xFFFFC23D),
+    dropped = Color(0xFFFF6E5A), planToRead = Color(0xFF27C25A),
+)
+
+private val ScreentoneStatus = StatusColors(
+    reading = Color(0xFFE63946), completed = Color(0xFF111111), onHold = Color(0xFF9A968A),
+    dropped = Color(0xFF5A5A5A), planToRead = Color(0xFFC9C5B8),
+)
+
+/** Green Screen: black glass and phosphor green, like an old terminal. */
+private val GreenScheme = darkColorScheme(
+    background = Color(0xFF030A05), onBackground = Color(0xFF3DFF7A),
+    surface = Color(0xFF06140A), onSurface = Color(0xFF3DFF7A),
+    surfaceVariant = Color(0xFF0B2212), onSurfaceVariant = Color(0xFF27C25A),
+    surfaceContainerLowest = Color(0xFF030A05), surfaceContainerLow = Color(0xFF04100A), surfaceContainer = Color(0xFF06140A),
+    surfaceContainerHigh = Color(0xFF09190E), surfaceContainerHighest = Color(0xFF0B2212), surfaceBright = Color(0xFF0B2212), surfaceDim = Color(0xFF030A05),
+    primary = Color(0xFF3DFF7A), onPrimary = Color(0xFF021006),
+    primaryContainer = Color(0xFF3DFF7A), onPrimaryContainer = Color(0xFF021006),
+    secondary = Color(0xFFB8FFCB), onSecondary = Color(0xFF021006),
+    secondaryContainer = Color(0xFF0F3A1C), onSecondaryContainer = Color(0xFFB8FFCB),
+    tertiary = Color(0xFFB8FFCB), onTertiary = Color(0xFF021006),
+    tertiaryContainer = Color(0xFF0F3A1C), onTertiaryContainer = Color(0xFFB8FFCB),
+    outline = Color(0xFF1F7A3A), outlineVariant = Color(0xFF134D24),
+    error = Color(0xFFFF6E5A), onError = Color(0xFF021006), errorContainer = Color(0xFF3A1410), onErrorContainer = Color(0xFFFFD2CB),
+    inverseSurface = Color(0xFF3DFF7A), inverseOnSurface = Color(0xFF021006), scrim = Color(0xCC000000),
+)
+
+/** Screentone: a manga page. Off-white paper, black ink, one red. */
+private val ScreentoneScheme = lightColorScheme(
+    background = Color(0xFFFAF8F2), onBackground = Color(0xFF111111),
+    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF111111),
+    surfaceVariant = Color(0xFFF0EEE6), onSurfaceVariant = Color(0xFF4A4A4A),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFFFFF), surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFFFFFFF), surfaceContainerHighest = Color(0xFFF0EEE6), surfaceBright = Color(0xFFFFFFFF), surfaceDim = Color(0xFFF0EEE6),
+    primary = Color(0xFFE63946), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFD7DA), onPrimaryContainer = Color(0xFF111111),
+    secondary = Color(0xFF111111), onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE6E3D8), onSecondaryContainer = Color(0xFF111111),
+    tertiary = Color(0xFF111111), onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFE6E3D8), onTertiaryContainer = Color(0xFF111111),
+    outline = Color(0xFF111111), outlineVariant = Color(0xFF111111),
+    error = Color(0xFFC1121F), onError = Color(0xFFFFFFFF), errorContainer = Color(0xFFFFD7DA), onErrorContainer = Color(0xFF111111),
+    inverseSurface = Color(0xFF111111), inverseOnSurface = Color(0xFFFAF8F2), scrim = Color(0x66111111),
+)
+
+/** What's drawn over the whole screen in a theme. */
+enum class ScreenOverlay { NONE, SCANLINES, CRT, HALFTONE }
+
 private val RetroStatus = StatusColors(
     reading = Color(0xFF3EF0FF), completed = Color(0xFF7CFF8A), onHold = Color(0xFFFFE14D),
     dropped = Color(0xFFFF3EA5), planToRead = Color(0xFFB79CFF),
@@ -259,8 +310,14 @@ data class ToonStyle(
     /** Retro: titles in a pixel font with a drop shadow, labels in a second pixel font, scanlines over the screen. */
     val headingFont: FontFamily? = null,
     val labelFont: FontFamily? = null,
-    val headingShadow: Color? = null,
-    val scanlines: Boolean = false,
+    val headingShadow: Shadow? = null,
+    /** Body text font (Green Screen's terminal mono); null = the theme default. */
+    val bodyFont: FontFamily? = null,
+    /** Some display fonts run small (VT323): headings are scaled by this. */
+    val headingScale: Float = 1f,
+    val overlay: ScreenOverlay = ScreenOverlay.NONE,
+    /** Applied to covers and card pictures (Green Screen shows them in green). */
+    val imageFilter: ColorFilter? = null,
 ) {
     val shadowColor: Color get() = shadow ?: ink
     val onAccentColor: Color get() = onAccent ?: ink
@@ -282,6 +339,8 @@ object ToonThemes {
         ToonTheme.PASTEL_DARK -> PastelDarkScheme
         ToonTheme.PAPER -> PaperScheme
         ToonTheme.RETRO -> RetroScheme
+        ToonTheme.GREEN_SCREEN -> GreenScheme
+        ToonTheme.SCREENTONE -> ScreentoneScheme
     }
 
     fun style(t: ToonTheme): ToonStyle = when (t) {
@@ -350,8 +409,60 @@ object ToonThemes {
             buttonRadius = 4.dp,
             headingFont = RetroFonts.titles,
             labelFont = RetroFonts.labels,
-            headingShadow = Color(0xFFFF3EA5),
-            scanlines = true,
+            headingShadow = Shadow(Color(0xFFFF3EA5), Offset(4f, 4f), 0f),
+            overlay = ScreenOverlay.SCANLINES,
+        )
+        ToonTheme.GREEN_SCREEN -> ToonStyle(
+            theme = t, isDark = true,
+            outline = BorderStroke(1.dp, Color(0x993DFF7A)),
+            fineOutline = BorderStroke(1.dp, Color(0x663DFF7A)),
+            coverOutline = BorderStroke(1.dp, Color(0xFF3DFF7A)),
+            hardShadow = 0.dp, smallShadow = 0.dp, coverShadow = 0.dp, cardElevation = 0.dp,
+            fontFamily = null,
+            coverGlow = false, speechBubbles = false, rowFillByStatus = false,
+            mainAction = MainActionStyle.BOTTOM_BAR,
+            cardRadius = 2.dp, thumbRadius = 2.dp,
+            ink = Color(0xFF3DFF7A),
+            status = GreenStatus,
+            scorePillContainer = Color(0xFF0B2212),
+            scorePillText = Color(0xFFB8FFCB),
+            scoreStar = Color(0xFFB8FFCB),
+            onStatus = { Color(0xFF021006) },
+            rowFills = emptyMap(),
+            shadow = Color(0xFF3DFF7A),
+            onAccent = Color(0xFF021006),
+            buttonRadius = 2.dp,
+            headingFont = TerminalFonts.titles,
+            labelFont = TerminalFonts.text,
+            bodyFont = TerminalFonts.text,
+            headingScale = 1.3f,
+            headingShadow = Shadow(Color(0xCC3DFF7A), Offset.Zero, 14f),
+            overlay = ScreenOverlay.CRT,
+            imageFilter = PhosphorFilter,
+        )
+        ToonTheme.SCREENTONE -> ToonStyle(
+            theme = t, isDark = false,
+            outline = BorderStroke(2.dp, Color(0xFF111111)),
+            fineOutline = BorderStroke(1.5.dp, Color(0xFF111111)),
+            coverOutline = BorderStroke(2.5.dp, Color(0xFF111111)),
+            hardShadow = 3.dp, smallShadow = 2.dp, coverShadow = 5.dp, cardElevation = 0.dp,
+            fontFamily = null,
+            coverGlow = false, speechBubbles = true, rowFillByStatus = false,
+            mainAction = MainActionStyle.BOTTOM_BAR,
+            cardRadius = 2.dp, thumbRadius = 2.dp,
+            ink = Color(0xFF111111),
+            status = ScreentoneStatus,
+            scorePillContainer = Color(0xFFFFFFFF),
+            scorePillText = Color(0xFF111111),
+            scoreStar = Color(0xFFE63946),
+            onStatus = { if (it == ReadStatus.READING || it == ReadStatus.COMPLETED || it == ReadStatus.DROPPED) Color.White else Color(0xFF111111) },
+            rowFills = emptyMap(),
+            shadow = Color(0xFF111111),
+            onAccent = Color.White,
+            buttonRadius = 2.dp,
+            headingFont = ScreentoneFonts.titles,
+            labelFont = null,
+            overlay = ScreenOverlay.HALFTONE,
         )
     }
 }
@@ -382,17 +493,20 @@ private fun typographyFor(style: ToonStyle): Typography {
     val tab = TextStyle(fontFeatureSettings = "tnum")
     // Retro: pixel titles with a magenta drop shadow, pixel labels, system body text.
     style.headingFont?.let { hf ->
-        val drop = style.headingShadow?.let { Shadow(it, Offset(4f, 4f), 0f) }
-        fun TextStyle.h(w: FontWeight) = copy(fontFamily = hf, fontWeight = w, shadow = drop, letterSpacing = 0.5.sp)
-        fun TextStyle.l() = copy(fontFamily = style.labelFont ?: fontFamily, letterSpacing = 0.3.sp).merge(tab)
+        val drop = style.headingShadow
+        val k = style.headingScale
+        val body = style.bodyFont
+        fun TextStyle.h(w: FontWeight) = copy(fontFamily = hf, fontWeight = w, shadow = drop, letterSpacing = 0.5.sp, fontSize = fontSize * k, lineHeight = lineHeight * k)
+        fun TextStyle.b() = if (body != null) copy(fontFamily = body) else this
+        fun TextStyle.l() = copy(fontFamily = style.labelFont ?: body ?: fontFamily, letterSpacing = 0.3.sp).merge(tab)
         return Typography(
             displayLarge = base.displayLarge.h(FontWeight.Bold), displayMedium = base.displayMedium.h(FontWeight.Bold),
             displaySmall = base.displaySmall.h(FontWeight.Bold), headlineLarge = base.headlineLarge.h(FontWeight.Bold),
             headlineMedium = base.headlineMedium.h(FontWeight.Bold), headlineSmall = base.headlineSmall.h(FontWeight.Bold),
             titleLarge = base.titleLarge.h(FontWeight.Bold),
-            titleMedium = base.titleMedium.copy(fontFamily = hf, fontWeight = FontWeight.SemiBold),
-            titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            bodyLarge = base.bodyLarge, bodyMedium = base.bodyMedium, bodySmall = base.bodySmall.merge(tab),
+            titleMedium = base.titleMedium.copy(fontFamily = hf, fontWeight = FontWeight.SemiBold, fontSize = base.titleMedium.fontSize * k, lineHeight = base.titleMedium.lineHeight * k),
+            titleSmall = base.titleSmall.b().copy(fontWeight = FontWeight.SemiBold),
+            bodyLarge = base.bodyLarge.b(), bodyMedium = base.bodyMedium.b(), bodySmall = base.bodySmall.b().merge(tab),
             labelLarge = base.labelLarge.l(), labelMedium = base.labelMedium.l(), labelSmall = base.labelSmall.l(),
         )
     }
@@ -424,6 +538,28 @@ private val Scanlines: Brush by lazy {
     ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
 }
 
+/** Green Screen's covers: brightness kept, colour turned to phosphor green. */
+private val PhosphorFilter: ColorFilter by lazy {
+    fun row(k: Float) = floatArrayOf(0.299f * k, 0.587f * k, 0.114f * k, 0f, 0f)
+    ColorFilter.colorMatrix(ColorMatrix(row(0.12f) + row(1.05f) + row(0.4f) + floatArrayOf(0f, 0f, 0f, 1f, 0f)))
+}
+
+/** Green Screen: darker, tighter scanlines than Retro's. */
+private val CrtLines: Brush by lazy {
+    val tile = ImageBitmap(1, 4).also { bmp ->
+        androidx.compose.ui.graphics.Canvas(bmp).drawRect(0f, 2f, 1f, 4f, Paint().apply { color = Color(0x40000000) })
+    }
+    ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
+}
+
+/** Screentone: a faint grid of ink dots, like the tone sheets on a manga page. */
+private val Halftone: Brush by lazy {
+    val tile = ImageBitmap(18, 18).also { bmp ->
+        androidx.compose.ui.graphics.Canvas(bmp).drawCircle(Offset(9f, 9f), 2.2f, Paint().apply { color = Color(0x16000000) })
+    }
+    ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
+}
+
 /** Numbers everywhere use tabular figures. */
 val TabularNums = TextStyle(fontFeatureSettings = "tnum")
 
@@ -436,8 +572,25 @@ fun ToonShelfTheme(theme: ToonTheme, content: @Composable () -> Unit) {
             shapes = shapesFor(style),
             typography = typographyFor(style),
         ) {
-            if (!style.scanlines) content()
-            else androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().drawWithContent { drawContent(); drawRect(Scanlines) }) { content() }
+            if (style.overlay == ScreenOverlay.NONE) content()
+            else androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxSize().drawWithContent {
+                    drawContent()
+                    when (style.overlay) {
+                        ScreenOverlay.SCANLINES -> drawRect(Scanlines)
+                        ScreenOverlay.HALFTONE -> drawRect(Halftone)
+                        ScreenOverlay.CRT -> {
+                            drawRect(CrtLines)
+                            // Darker corners, like a curved tube.
+                            drawRect(Brush.radialGradient(
+                                0.6f to Color.Transparent, 1f to Color(0x99000000),
+                                center = Offset(size.width / 2, size.height / 2), radius = maxOf(size.width, size.height) * 0.72f,
+                            ))
+                        }
+                        ScreenOverlay.NONE -> Unit
+                    }
+                }
+            ) { content() }
         }
     }
 }

@@ -5,3 +5,7 @@ Bundled third-party material:
   see docs/BricolageGrotesque-OFL.txt.
 - Pixelify Sans and Silkscreen fonts (app/src/main/res/font), used by the Retro Arcade theme -
   SIL Open Font License 1.1, see docs/PixelifySans-OFL.txt and docs/Silkscreen-OFL.txt.
+- VT323 and Share Tech Mono fonts, used by the Green Screen theme - SIL Open Font License 1.1,
+  see docs/VT323-OFL.txt and docs/ShareTechMono-OFL.txt.
+- Dela Gothic One font (cut down to Latin characters), used by the Screentone theme - SIL Open Font
+  License 1.1, see docs/DelaGothicOne-OFL.txt.

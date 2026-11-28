@@ -168,6 +168,8 @@ fun CoverImage(
         ToonTheme.PASTEL_DARK -> pastelFor(title).let { lerp(it, Color(0xFF27222C), 0.55f) to lerp(it, Color.White, 0.4f) }
         ToonTheme.PASTEL_LIGHT -> pastelFor(title).let { it to lerp(it, Color(0xFF2B2530), 0.6f) }
         ToonTheme.RETRO -> pastelFor(title).let { lerp(it, Color(0xFF22163D), 0.65f) to Color(0xFF3EF0FF) }
+        ToonTheme.GREEN_SCREEN -> Color(0xFF0B2212) to Color(0xFF3DFF7A)
+        ToonTheme.SCREENTONE -> Color(0xFFF0EEE6) to Color(0xFF111111)
     }
     Box(
         modifier
@@ -179,7 +181,7 @@ fun CoverImage(
     ) {
         Text(initialsOf(title), color = ink, fontWeight = FontWeight.Bold, fontSize = initialsSize.sp, textAlign = TextAlign.Center)
         coverModel(coverUri)?.let { model ->
-            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, colorFilter = s.imageFilter, modifier = Modifier.fillMaxSize())
         }
         // Keep the outline on top of the image.
         if (border != null) Box(Modifier.fillMaxSize().border(border, shape))

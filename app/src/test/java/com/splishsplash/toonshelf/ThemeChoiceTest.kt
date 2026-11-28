@@ -39,6 +39,15 @@ class ThemeChoiceTest {
         assertFalse(c.matchSwitchEnabled)
     }
 
+    @Test fun greenScreenAndScreentoneAreOneLookEach() {
+        for (t in listOf(ToonTheme.GREEN_SCREEN, ToonTheme.SCREENTONE)) {
+            val c = ThemeChoice(t, matchSystem = true)
+            assertEquals(t, c.effective(systemDark = true))
+            assertEquals(t, c.effective(systemDark = false))
+            assertFalse(c.matchSwitchEnabled)
+        }
+    }
+
     @Test fun storedNamesRoundTrip() {
         ToonTheme.entries.forEach { assertEquals(it, ToonTheme.fromName(it.name)) }
         assertEquals(ToonTheme.PASTEL_LIGHT, ToonTheme.fromName("garbage"))

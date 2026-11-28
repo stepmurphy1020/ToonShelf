@@ -35,3 +35,14 @@ object RetroFonts {
     val titles: FontFamily = FontFamily(pixel(400), pixel(500), pixel(600), pixel(700))
     val labels: FontFamily = FontFamily(Font(R.font.silkscreen, FontWeight.Normal))
 }
+
+/** Green Screen: VT323 (an old terminal's type) for titles, Share Tech Mono for everything else. SIL OFL 1.1. */
+object TerminalFonts {
+    val titles: FontFamily = FontFamily(Font(R.font.vt323, FontWeight.Normal))
+    val text: FontFamily = FontFamily(Font(R.font.share_tech_mono, FontWeight.Normal))
+}
+
+/** Screentone: Dela Gothic One for titles (cut down to Latin letters to keep the app small). SIL OFL 1.1. */
+object ScreentoneFonts {
+    val titles: FontFamily = FontFamily(Font(R.font.dela_gothic_one, FontWeight.Normal))
+}

@@ -6,7 +6,9 @@ enum class ToonTheme(val label: String) {
     PASTEL_LIGHT("Pastel Light"),
     PASTEL_DARK("Pastel Dark"),
     PAPER("Paper & Ink"),
-    RETRO("Retro Arcade");
+    RETRO("Retro Arcade"),
+    GREEN_SCREEN("Green Screen"),
+    SCREENTONE("Screentone");
 
     companion object {
         fun fromName(name: String?): ToonTheme = entries.firstOrNull { it.name == name } ?: PASTEL_LIGHT
@@ -17,7 +19,7 @@ enum class ToonTheme(val label: String) {
 data class ThemeChoice(val picked: ToonTheme = ToonTheme.PASTEL_LIGHT, val matchSystem: Boolean = true) {
     /** PAPER if picked; else PASTEL_DARK when (matchSystem and the phone is dark) or it was picked; else PASTEL_LIGHT. */
     fun effective(systemDark: Boolean): ToonTheme = when {
-        picked == ToonTheme.PAPER || picked == ToonTheme.RETRO -> picked
+        picked != ToonTheme.PASTEL_LIGHT && picked != ToonTheme.PASTEL_DARK -> picked
         matchSystem -> if (systemDark) ToonTheme.PASTEL_DARK else ToonTheme.PASTEL_LIGHT
         picked == ToonTheme.PASTEL_DARK -> ToonTheme.PASTEL_DARK
         else -> ToonTheme.PASTEL_LIGHT

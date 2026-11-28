@@ -186,9 +186,11 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
         ) {
             // Appearance
             Text("Appearance", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ToonTheme.entries.forEach { t ->
-                    ThemePreviewCard(t, selected = choice.picked == t, Modifier.weight(1f)) { vm.c.prefs.setTheme(t) }
+            // Three to a row, so each preview stays big enough to judge.
+            ToonTheme.entries.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { t -> ThemePreviewCard(t, selected = choice.picked == t, Modifier.weight(1f)) { vm.c.prefs.setTheme(t) } }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             ToonCard {
