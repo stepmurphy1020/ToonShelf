@@ -40,7 +40,9 @@ class ComicRepository(
 
     suspend fun update(comic: Comic, touch: Boolean = true) {
         val old = dao.get(comic.id)
-        dao.update(comic.copy(altTitles = cleanAlts(comic), updatedAt = if (touch) System.currentTimeMillis() else comic.updatedAt))
+        // Watching a show's new episode clears its "new" badge.
+        val seen = if (old != null && old.chapter != comic.chapter && comic.kind != MediaKind.COMIC) comic.copy(newReleaseAt = null) else comic
+        dao.update(seen.copy(altTitles = cleanAlts(seen), updatedAt = if (touch) System.currentTimeMillis() else seen.updatedAt))
         if (old != null && old.coverUri != comic.coverUri) deleteLocalCover(old.coverUri)
         onChanged()
     }
@@ -55,10 +57,17 @@ class ComicRepository(
     suspend fun bumpChapter(id: Long, delta: Int): Comic? {
         val c = dao.get(id) ?: return null
         val next = ((c.chapter ?: 0.0) + delta).coerceAtLeast(0.0)
-        val updated = c.copy(chapter = next, updatedAt = System.currentTimeMillis())
+        val updated = c.copy(chapter = next, updatedAt = System.currentTimeMillis(), newReleaseAt = if (c.kind == MediaKind.COMIC) c.newReleaseAt else null)
         dao.update(updated)
         onChanged()
         return updated
+    }
+
+    /** Results of the daily release check; doesn't count as you changing the entries. */
+    suspend fun saveReleases(comics: List<Comic>) {
+        if (comics.isEmpty()) return
+        comics.forEach { dao.update(it) }
+        onChanged()
     }
 
     suspend fun setExtras(id: Long, extras: Int) {

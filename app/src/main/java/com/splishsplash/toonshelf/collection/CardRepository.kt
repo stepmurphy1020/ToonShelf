@@ -14,6 +14,8 @@ import com.splishsplash.toonshelf.ToonShelfApp
 import com.splishsplash.toonshelf.data.Binder
 import com.splishsplash.toonshelf.data.BinderKind
 import com.splishsplash.toonshelf.data.Card
+import com.splishsplash.toonshelf.data.PricePoint
+import com.splishsplash.toonshelf.data.ValuePoint
 import com.splishsplash.toonshelf.data.CardFinish
 import com.splishsplash.toonshelf.data.CardGame
 import com.splishsplash.toonshelf.data.ToonDatabase
@@ -156,6 +158,7 @@ class CardRepository(
 
     suspend fun delete(card: Card) {
         dao.delete(card)
+        db.prices().forget(card.id)
         deleteLocal(card.imageUri)
         onChanged()
     }
@@ -318,8 +321,26 @@ class CardRepository(
         }
         if (updated.isNotEmpty()) dao.updateAll(updated)
         prefs.edit().putLong("pricesAt", now).apply()
+        recordHistory(all.associate { it.id to it.marketPrice }, updated, now)
         return updated.size
     }
+
+    /** Today's price for every card and the collection's total, then any price alerts that crossed. */
+    private suspend fun recordHistory(before: Map<Long, Double?>, updated: List<Card>, now: Long) {
+        val day = PriceHistory.today(now)
+        val everything = dao.getAll()
+        db.prices().putPrices(everything.mapNotNull { c -> c.marketPrice?.let { PricePoint(c.id, day, it) } })
+        db.prices().putValue(ValuePoint(day, everything.sumOf { it.totalValue }))
+        val app = context.applicationContext as? com.splishsplash.toonshelf.ToonShelfApp
+        if (app?.container?.prefs?.priceAlerts?.value != false) {
+            val fired = PriceHistory.alerts(before, updated)
+            com.splishsplash.toonshelf.Notifier.show(context, com.splishsplash.toonshelf.Notifier.PRICES, 1002, if (fired.size == 1) "Price alert" else "${fired.size} price alerts", fired)
+        }
+    }
+
+    fun priceHistory(cardId: Long) = db.prices().observeCard(cardId)
+    val valueHistory get() = db.prices().observeValue()
+    fun pricesSince(day: Long) = db.prices().observeSince(day)
 
     val pricesUpdatedAt: Long get() = prefs.getLong("pricesAt", 0)
 

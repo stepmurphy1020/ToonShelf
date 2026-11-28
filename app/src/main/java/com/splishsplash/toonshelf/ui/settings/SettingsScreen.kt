@@ -225,6 +225,8 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
                 }
             }
 
+            NotificationSettings(vm)
+
             // Your lists: importing moved here from the Library top bar.
             Spacer(Modifier.height(4.dp))
             Text("Your lists", style = MaterialTheme.typography.titleMedium)
@@ -539,6 +541,56 @@ private fun sourceNote(src: MetaSource, needsKey: Boolean): String = when (src) 
     MetaSource.MYANIMELIST -> if (needsKey) "Comics and anime · needs your free Client ID below" else "Comics and anime · official API with your Client ID"
     MetaSource.TMDB -> if (needsKey) "Shows and movies · needs your free key below" else "Shows and movies"
     MetaSource.TVMAZE -> "Shows · no key needed"
+}
+
+/** New chapter / episode alerts and card price alerts. Android asks for permission the first time one is switched on. */
+@Composable
+private fun NotificationSettings(vm: SettingsViewModel) {
+    val context = LocalContext.current
+    val releases by vm.c.prefs.releaseAlerts.collectAsStateWithLifecycle()
+    val prices by vm.c.prefs.priceAlerts.collectAsStateWithLifecycle()
+    var pendingSwitch by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    val ask = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        pendingSwitch?.invoke(ok)
+        pendingSwitch = null
+        if (!ok) Toast.makeText(context, "Notifications are off for ToonShelf. You can allow them in Android's app settings.", Toast.LENGTH_LONG).show()
+    }
+    fun turnOn(set: (Boolean) -> Unit) {
+        if (com.splishsplash.toonshelf.Notifier.canNotify(context) || android.os.Build.VERSION.SDK_INT < 33) set(true)
+        else { pendingSwitch = set; ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    }
+    ToonCard {
+        Column {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("New chapter and episode alerts", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Once a day, checks what you're reading (MangaDex, MangaUpdates) and watching (TVmaze) and tells you what's new. " +
+                            "Titles with something new get a \"New\" tag either way. Anime isn't covered.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = releases, onCheckedChange = { on -> if (on) turnOn(vm.c.prefs::setReleaseAlerts) else vm.c.prefs.setReleaseAlerts(false) })
+            }
+            Row(Modifier.padding(start = 8.dp, bottom = 4.dp)) {
+                TextButton(onClick = {
+                    com.splishsplash.toonshelf.ReleaseWorker.runNow(context)
+                    Toast.makeText(context, "Checking for new chapters and episodes…", Toast.LENGTH_SHORT).show()
+                }) { Text("Check now") }
+            }
+            Divider()
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Card price alerts", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Notifies you when a card's price crosses the alert you set on it (open a card › Price alert).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = prices, onCheckedChange = { on -> if (on) turnOn(vm.c.prefs::setPriceAlerts) else vm.c.prefs.setPriceAlerts(false) })
+            }
+        }
+    }
 }
 
 /** Your MangaDex library: statuses, follows, ratings and optionally the last chapter read. */

@@ -96,6 +96,13 @@ import androidx.compose.foundation.rememberScrollState
 import com.splishsplash.toonshelf.data.BinderKind
 import com.splishsplash.toonshelf.collection.SmartRule
 import com.splishsplash.toonshelf.collection.Folders
+import com.splishsplash.toonshelf.collection.PriceHistory
+import com.splishsplash.toonshelf.collection.Mover
+import com.splishsplash.toonshelf.collection.TradeMatches
+import com.splishsplash.toonshelf.collection.Trades
+import com.splishsplash.toonshelf.data.PricePoint
+import com.splishsplash.toonshelf.data.ValuePoint
+import kotlinx.coroutines.flow.flowOf
 
 /** Binder colours (soft, readable behind white text-free tiles). */
 val BinderColors = listOf(
@@ -159,6 +166,25 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
         done(n)
     }
 
+    // ---- prices (your own collection only; a friend's file has no history)
+    private val windowStart = PriceHistory.today() - 30
+    val valueHistory: StateFlow<List<ValuePoint>> = (if (ownerId == null) c.cards.valueHistory else flowOf(emptyList()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val recentPrices = if (ownerId == null) c.cards.pricesSince(windowStart) else flowOf(emptyList())
+    /** Biggest moves over the last 7 and 30 days. */
+    val movers: StateFlow<Pair<List<Mover>, List<Mover>>> = combine(state, recentPrices) { st, pts ->
+        PriceHistory.movers(st.cards, pts, PriceHistory.today() - 7) to PriceHistory.movers(st.cards, pts, windowStart)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList<Mover>() to emptyList())
+    fun priceHistory(cardId: Long): Flow<List<PricePoint>> = if (ownerId == null) c.cards.priceHistory(cardId) else flowOf(emptyList())
+
+    /** On a friend's collection: their trade cards you want, and yours they want. */
+    val matches: StateFlow<TradeMatches?> = (if (ownerId == null) flowOf(null) else combine(state, c.cards.cards) { st, mine -> Trades.matches(st.cards, mine) })
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setAlerts(card: Card, above: Double?, below: Double?) = viewModelScope.launch { c.cards.update(card.copy(alertAbove = above, alertBelow = below)) }
+    fun setTrade(card: Card, on: Boolean) = viewModelScope.launch { c.cards.update(card.copy(forTrade = on)) }
+    val shareName: String get() = c.prefs.shareName
+
     fun addFolder(b: Binder) = viewModelScope.launch { c.cards.addFolder(b) }
     fun updateFolder(b: Binder) = viewModelScope.launch { c.cards.updateBinder(b) }
     fun deleteBinder(b: Binder) = viewModelScope.launch { c.cards.deleteBinder(b) }
@@ -199,6 +225,7 @@ fun CardBadges(card: Card) {
         if (card.finish != CardFinish.NORMAL) Tag(card.finish.label, MaterialTheme.colorScheme.primaryContainer)
         card.condition?.let { Tag(it.short, MaterialTheme.colorScheme.surfaceVariant) }
         if (card.quantity > 1) Tag("×${card.quantity}", MaterialTheme.colorScheme.tertiaryContainer)
+        if (card.forTrade && !card.wishlist) Tag("For trade", MaterialTheme.colorScheme.secondaryContainer)
     }
 }
 
@@ -232,7 +259,9 @@ fun CardRow(card: Card, onClick: () -> Unit, trailing: @Composable () -> Unit = 
 
 // ============================================================================ the tab
 
-enum class CollectionView(val label: String) { BINDERS("Binders"), CARDS("All cards"), SETS("Sets"), WISHLIST("Wishlist") }
+enum class CollectionView(val label: String) {
+    BINDERS("Binders"), CARDS("All cards"), SETS("Sets"), MOVERS("Price moves"), TRADE("Trade"), WISHLIST("Wishlist")
+}
 
 /**
  * The Collection tab (and a friend's collection, read-only): value header, then binders / all cards /
@@ -257,6 +286,10 @@ fun CollectionPane(
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableIntStateOf(0) }
     var newBinder by remember { mutableStateOf(false) }
+    var month by rememberSaveable { mutableStateOf(false) }
+    val moves by vm.movers.collectAsStateWithLifecycle()
+    val matches by vm.matches.collectAsStateWithLifecycle()
+    val history by vm.valueHistory.collectAsStateWithLifecycle()
     val selectedGame = game?.let { CardGame.fromName(it) }
     val shownCards = st.cards.filter { selectedGame == null || it.game == selectedGame }
 
@@ -265,7 +298,7 @@ fun CollectionPane(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "header") { ValueHeader(st, vm, refreshing, onAddCard, onImport, onScan, onRefresh = {
+        item(key = "header") { ValueHeader(st, vm, history, refreshing, onAddCard, onImport, onScan, onRefresh = {
             vm.refreshPrices { n ->
                 Toast.makeText(context, if (n < 0) "Couldn't refresh prices (offline?)" else "Updated $n prices", Toast.LENGTH_SHORT).show()
             }
@@ -288,15 +321,20 @@ fun CollectionPane(
         }
         item(key = "views") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(CollectionView.entries) { v ->
+                items(CollectionView.entries.filter { it != CollectionView.MOVERS || !st.readOnly }) { v ->
                     ToonChip(
                         selected = view == v.ordinal, onClick = { view = v.ordinal },
-                        label = if (v == CollectionView.WISHLIST) "${v.label}  ${st.summary.wishlist}" else v.label,
+                        label = when (v) {
+                            CollectionView.WISHLIST -> "${v.label}  ${st.summary.wishlist}"
+                            CollectionView.TRADE -> "${v.label}  ${st.cards.filter { it.forTrade && !it.wishlist }.sumOf { it.quantity }}"
+                            else -> v.label
+                        },
                     )
                 }
             }
         }
-        if (st.summary.games.size > 1 && view != CollectionView.BINDERS.ordinal) item(key = "games") {
+        if (st.readOnly) matches?.takeIf { !it.isEmpty }?.let { m -> item(key = "matches") { MatchesCard(m, st.ownerName, onOpenCard) } }
+        if (st.summary.games.size > 1 && view != CollectionView.BINDERS.ordinal && view != CollectionView.MOVERS.ordinal) item(key = "games") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { ToonChip(selected = game == null, onClick = { game = null }, label = "All games") }
                 items(st.summary.games) { g -> ToonChip(selected = selectedGame == g, onClick = { game = g.name }, label = g.label) }
@@ -335,6 +373,51 @@ fun CollectionPane(
                 if (sets.isEmpty()) item { Text("Cards with a set show their progress here.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(sets, key = { it.game.name + it.setKey }) { s -> SetRow(s) }
             }
+            CollectionView.MOVERS -> {
+                item(key = "moversWindow") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ToonChip(selected = !month, onClick = { month = false }, label = "7 days")
+                        ToonChip(selected = month, onClick = { month = true }, label = "30 days")
+                    }
+                }
+                val list = if (month) moves.second else moves.first
+                if (list.isEmpty()) item {
+                    Text(
+                        "No price moves recorded yet. Prices are saved once a day, so moves show up after a day or two.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(list, key = { "m" + it.card.id }) { m ->
+                    CardRow(m.card, onClick = { onOpenCard(m.card.id) }) {
+                        val up = m.change > 0
+                        Text(
+                            (if (up) "+" else "−") + formatMoney(kotlin.math.abs(m.change)) + " (" + (if (up) "+" else "−") + "%.0f".format(kotlin.math.abs(m.percent)) + "%)",
+                            style = MaterialTheme.typography.labelMedium.merge(TabularNums),
+                            color = if (up) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+            CollectionView.TRADE -> {
+                val trade = sortCards(shownCards.filter { it.forTrade && !it.wishlist }, CardSort.VALUE)
+                if (!st.readOnly && trade.isNotEmpty()) item(key = "shareTrade") {
+                    ToonButton(onClick = {
+                        val text = Trades.listText(trade, vm.shareName.ifBlank { null })
+                        context.startActivity(android.content.Intent.createChooser(
+                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text),
+                            "Share trade list",
+                        ))
+                    }, kind = ButtonKind.OUTLINED, modifier = Modifier.fillMaxWidth()) { Text("Share trade list") }
+                }
+                if (trade.isEmpty()) item {
+                    Text(
+                        if (st.readOnly) "${st.ownerName ?: "They"} haven't marked any cards for trade."
+                        else "No cards up for trade. Open a card and switch on \"Up for trade\". Friends see your trade cards, and which of them are on their wishlist.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(trade, key = { "t" + it.id }) { c -> CardRow(c, onClick = { onOpenCard(c.id) }) }
+            }
             CollectionView.WISHLIST -> {
                 val wish = sortCards(shownCards.filter { it.wishlist }, CardSort.VALUE)
                 if (wish.isEmpty()) item {
@@ -353,7 +436,7 @@ fun CollectionPane(
 }
 
 @Composable
-private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, refreshing: Boolean, onAdd: () -> Unit, onImport: () -> Unit, onScan: () -> Unit, onRefresh: () -> Unit) {
+private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, history: List<ValuePoint>, refreshing: Boolean, onAdd: () -> Unit, onImport: () -> Unit, onScan: () -> Unit, onRefresh: () -> Unit) {
     val s = st.summary
     ToonCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -367,6 +450,7 @@ private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, refreshing
                 },
                 style = MaterialTheme.typography.bodySmall.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (history.size >= 2) PriceChart(history.map { it.day to it.value }, Modifier.fillMaxWidth().padding(vertical = 4.dp), height = 72.dp)
             if (s.byGame.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 s.byGame.entries.sortedByDescending { it.value }.forEach { (g, v) ->
                     Text("${g.label} ${formatMoney(v)}", style = MaterialTheme.typography.labelMedium.merge(TabularNums))
@@ -583,5 +667,24 @@ private fun SmartRuleFields(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Wishlist cards instead of owned", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         androidx.compose.material3.Switch(checked = rule.wishlist, onCheckedChange = { onRule(rule.copy(wishlist = it)) })
+    }
+}
+
+/** On a friend's collection: what you could trade with them. */
+@Composable
+private fun MatchesCard(m: TradeMatches, owner: String?, onOpenCard: (Long) -> Unit) {
+    val who = owner ?: "They"
+    ToonCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Trade matches", style = MaterialTheme.typography.titleMedium)
+            if (m.theyHaveYouWant.isNotEmpty()) {
+                Text("$who ${if (owner == null) "have" else "has"} ${m.theyHaveYouWant.size} up for trade from your wishlist", style = MaterialTheme.typography.titleSmall)
+                m.theyHaveYouWant.forEach { c -> CardRow(c, onClick = { onOpenCard(c.id) }) }
+            }
+            if (m.youHaveTheyWant.isNotEmpty()) {
+                Text("You have ${m.youHaveTheyWant.size} up for trade that ${if (owner == null) "they want" else "$owner wants"}", style = MaterialTheme.typography.titleSmall)
+                m.youHaveTheyWant.forEach { c -> CardRow(c, onClick = {}) }
+            }
+        }
     }
 }

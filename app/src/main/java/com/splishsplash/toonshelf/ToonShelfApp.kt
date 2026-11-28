@@ -39,6 +39,7 @@ class ToonShelfApp : Application() {
         container = AppContainer(this)
         container.autoBackup.scheduleDaily()
         container.cards.schedulePrices()
+        ReleaseWorker.schedule(this)
         container.appScope.launch { container.repository.repairMissingCovers() }
     }
 }
@@ -198,6 +199,16 @@ class AppPrefs(context: Context) {
     var shareName: String
         get() = prefs.getString("shareName", null).orEmpty()
         set(v) { prefs.edit().putString("shareName", v.trim()).apply() }
+
+    /** Notify about new chapters and episodes (the daily check runs either way, for the "new" badges). */
+    private val _releaseAlerts = MutableStateFlow(prefs.getBoolean("releaseAlerts", false))
+    val releaseAlerts: StateFlow<Boolean> = _releaseAlerts.asStateFlow()
+    fun setReleaseAlerts(on: Boolean) { prefs.edit().putBoolean("releaseAlerts", on).apply(); _releaseAlerts.value = on }
+
+    /** Notify when a card's price crosses an alert you set on it. */
+    private val _priceAlerts = MutableStateFlow(prefs.getBoolean("priceAlerts", true))
+    val priceAlerts: StateFlow<Boolean> = _priceAlerts.asStateFlow()
+    fun setPriceAlerts(on: Boolean) { prefs.edit().putBoolean("priceAlerts", on).apply(); _priceAlerts.value = on }
 
     var shareReviews: Boolean
         get() = prefs.getBoolean("shareReviews", true)

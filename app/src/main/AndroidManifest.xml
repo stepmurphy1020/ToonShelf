@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only for the card scanner; asked for the first time you open it. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- New chapter / episode and price alerts; asked for when you switch them on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <queries>

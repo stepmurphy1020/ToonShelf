@@ -5,6 +5,7 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -109,16 +110,17 @@ interface ComicDao {
     suspend fun deleteIds(ids: List<Long>)
 }
 
-@Database(entities = [Comic::class, Card::class, Binder::class], version = 7, exportSchema = false)
+@Database(entities = [Comic::class, Card::class, Binder::class, PricePoint::class, ValuePoint::class], version = 8, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class ToonDatabase : RoomDatabase() {
     abstract fun comics(): ComicDao
     abstract fun cards(): CardDao
+    abstract fun prices(): PriceDao
 
     companion object {
         fun create(context: Context): ToonDatabase =
             Room.databaseBuilder(context, ToonDatabase::class.java, "toonshelf.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 // One database file (no -wal side file), so Android's app backup always copies a complete shelf.
                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                 .build()
@@ -174,6 +176,20 @@ abstract class ToonDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `binders` ADD COLUMN `rows` INTEGER NOT NULL DEFAULT 3")
                 db.execSQL("ALTER TABLE `binders` ADD COLUMN `coverCardId` INTEGER")
                 db.execSQL("ALTER TABLE `cards` ADD COLUMN `slot` INTEGER")
+            }
+        }
+
+        /** Release check, trade list, price alerts and price history. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `comics` ADD COLUMN `latestRelease` REAL")
+                db.execSQL("ALTER TABLE `comics` ADD COLUMN `newReleaseAt` INTEGER")
+                db.execSQL("ALTER TABLE `comics` ADD COLUMN `releaseNote` TEXT")
+                db.execSQL("ALTER TABLE `cards` ADD COLUMN `forTrade` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `cards` ADD COLUMN `alertAbove` REAL")
+                db.execSQL("ALTER TABLE `cards` ADD COLUMN `alertBelow` REAL")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `price_points` (`cardId` INTEGER NOT NULL, `day` INTEGER NOT NULL, `price` REAL NOT NULL, PRIMARY KEY(`cardId`, `day`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `value_points` (`day` INTEGER NOT NULL, `value` REAL NOT NULL, PRIMARY KEY(`day`))")
             }
         }
 
@@ -245,4 +261,30 @@ interface CardDao {
     /** Deleting a group moves its folders to the top level. */
     @Query("UPDATE binders SET parentId = NULL WHERE parentId = :groupId")
     suspend fun ungroup(groupId: Long)
+}
+
+
+@Dao
+interface PriceDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putPrices(points: List<PricePoint>)
+
+    @Query("SELECT * FROM price_points WHERE cardId = :cardId ORDER BY day")
+    fun observeCard(cardId: Long): Flow<List<PricePoint>>
+
+    /** Each card's price on or after [day], oldest first: the start of the "movers" window. */
+    @Query("SELECT * FROM price_points WHERE day >= :day ORDER BY day")
+    suspend fun since(day: Long): List<PricePoint>
+
+    @Query("SELECT * FROM price_points WHERE day >= :day ORDER BY day")
+    fun observeSince(day: Long): Flow<List<PricePoint>>
+
+    @Query("DELETE FROM price_points WHERE cardId = :cardId")
+    suspend fun forget(cardId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putValue(point: ValuePoint)
+
+    @Query("SELECT * FROM value_points ORDER BY day")
+    fun observeValue(): Flow<List<ValuePoint>>
 }

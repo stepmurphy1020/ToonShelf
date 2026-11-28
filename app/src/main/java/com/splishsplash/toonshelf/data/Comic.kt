@@ -36,6 +36,12 @@ data class Comic(
     val addedAt: Long = 0,
     val updatedAt: Long = 0,
     val extraChapters: Int = 0,
+    /** Newest chapter (comics) found by the daily release check. */
+    val latestRelease: Double? = null,
+    /** When the release check last found something new for this entry; cleared when you update your progress. */
+    val newReleaseAt: Long? = null,
+    /** What was found, for the badge and notification: "Ch. 312", "S2 E5". */
+    val releaseNote: String? = null,
 )
 
 /** "45", "45.5" — chapters print without a trailing ".0". */

@@ -404,6 +404,10 @@ fun ComicRow(
                         Spacer(Modifier.width(8.dp))
                         Tag("On your shelf", MaterialTheme.colorScheme.tertiaryContainer)
                     }
+                    if (onPlusOne != null && com.splishsplash.toonshelf.online.ReleaseCheck.hasNew(c)) {
+                        Spacer(Modifier.width(8.dp))
+                        Tag("New " + (c.releaseNote ?: ""), MaterialTheme.colorScheme.secondaryContainer)
+                    }
                 }
                 c.progressFraction()?.let {
                     Spacer(Modifier.height(6.dp))

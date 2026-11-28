@@ -412,6 +412,7 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
                     )
                 }
             }
+            if (!st.readOnly) PricePanel(vm, c)
             ToonCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     @Composable fun line(label: String, value: String?) = value?.takeIf { it.isNotBlank() }?.let {
@@ -438,6 +439,48 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
         confirmButton = { ToonButton(onClick = { confirm = false; onDelete(card) }, small = true) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
     )
+}
+
+/** Price history, the up-for-trade switch and price alerts for one of your cards. */
+@Composable
+private fun PricePanel(vm: CollectionViewModel, c: Card) {
+    val history by remember(c.id) { vm.priceHistory(c.id) }.collectAsStateWithLifecycle(emptyList())
+    var above by remember(c.id, c.alertAbove) { mutableStateOf(c.alertAbove?.let { "%.2f".format(it) }.orEmpty()) }
+    var below by remember(c.id, c.alertBelow) { mutableStateOf(c.alertBelow?.let { "%.2f".format(it) }.orEmpty()) }
+    ToonCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Price history", style = MaterialTheme.typography.titleSmall)
+            PriceChart(history.map { it.day to it.price }, Modifier.fillMaxWidth())
+            if (!c.wishlist) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Up for trade", style = MaterialTheme.typography.bodyLarge)
+                    Text("Shows in your trade list and to friends", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = c.forTrade, onCheckedChange = { vm.setTrade(c, it) })
+            }
+            Text("Price alert", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    above, { above = it }, Modifier.weight(1f), label = { Text("Rises to $") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                OutlinedTextField(
+                    below, { below = it }, Modifier.weight(1f), label = { Text("Falls to $") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+            }
+            val a = above.replace(',', '.').toDoubleOrNull()
+            val b = below.replace(',', '.').toDoubleOrNull()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (c.alertAbove == null && c.alertBelow == null) "Get a notification when the market price crosses either."
+                    else "Alert set. You're notified when the daily price crosses it.",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (a != c.alertAbove || b != c.alertBelow) TextButton(onClick = { vm.setAlerts(c, a, b) }) { Text("Save") }
+            }
+        }
+    }
 }
 
 // ============================================================================ add / edit

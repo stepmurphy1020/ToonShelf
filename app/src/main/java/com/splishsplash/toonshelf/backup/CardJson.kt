@@ -46,6 +46,9 @@ object CardJson {
         put("addedAt", c.addedAt)
         put("updatedAt", c.updatedAt)
         put("slot", c.slot ?: JSONObject.NULL)
+        put("forTrade", c.forTrade)
+        put("alertAbove", c.alertAbove ?: JSONObject.NULL)
+        put("alertBelow", c.alertBelow ?: JSONObject.NULL)
     }
 
     fun binder(b: Binder): JSONObject = JSONObject().put("id", b.id).put("name", b.name).put("color", b.color)
@@ -72,6 +75,7 @@ object CardJson {
         binderId = o.lng("binderId"), wishlist = o.optBoolean("wishlist"),
         year = o.str("year"), subject = o.str("subject"), team = o.str("team"), notes = o.optString("notes"),
         addedAt = o.optLong("addedAt"), updatedAt = o.optLong("updatedAt"), slot = o.int("slot"),
+        forTrade = o.optBoolean("forTrade"), alertAbove = o.dbl("alertAbove"), alertBelow = o.dbl("alertBelow"),
     )
 
     fun parseBinder(o: JSONObject): Binder? = Binder(
@@ -91,5 +95,5 @@ object CardJson {
     }.getOrDefault(emptyList<Card>() to emptyList())
 
     /** Local file paths can't travel to another phone: shared cards show their web image instead. */
-    fun forSharing(c: Card): Card = c.copy(imageUri = c.imageUri?.takeIf { it.startsWith("http") } ?: c.imageUrl)
+    fun forSharing(c: Card): Card = c.copy(imageUri = c.imageUri?.takeIf { it.startsWith("http") } ?: c.imageUrl, alertAbove = null, alertBelow = null)
 }

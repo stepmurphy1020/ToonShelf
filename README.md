@@ -28,6 +28,8 @@
 - **Covers, alternate titles, genres and episode lengths, filled in for you** from MangaDex, AniList,
   MangaUpdates, Kitsu, MyAnimeList, TMDB and TVmaze. Only exact title matches are applied automatically;
   near misses wait for you to confirm.
+- **New chapter and episode alerts.** A daily check of what you're reading (MangaDex, MangaUpdates) and watching
+  (TVmaze) tags titles with something new, and can send you a notification.
 - **Stats, MyAnimeList style.** Days watched, chapters read, mean score, score distribution, status
   breakdown, top genres and all your reviews.
 - **Friends.** Share your shelf as a file, or keep a shared file in Google Drive updated so friends always see
@@ -39,6 +41,10 @@
   copies, graded slabs (PSA, BGS, CGC…), what you paid, collection value, wishlist and set completion. Import CSV
   exports from ManaBox, Collectr, CollX, TCGplayer and spreadsheets, or read a public Dex profile straight from its link.
   Prices refresh daily.
+- **Card prices over time.** Price history charts for each card and the whole collection, the biggest price moves
+  over 7 and 30 days, and alerts when a card rises or falls to a price you set.
+- **Trading.** Mark cards up for trade, share your trade list, and see which of a friend's trade cards are on your
+  wishlist (and which of yours are on theirs).
 - **Binders, smart folders and groups.** Binders show as real pocket pages (4, 9 or 12 per page) where you choose
   each card's pocket and the cover. Smart folders fill themselves from rules (a game, name, set, rarity, finish,
   language, graded or raw, a value range). Groups hold binders and smart folders.

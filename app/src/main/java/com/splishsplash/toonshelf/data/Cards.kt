@@ -160,6 +160,11 @@ data class Card(
     val updatedAt: Long = 0,
     /** Pocket in its binder's pages (0 = first pocket of page 1); null = next free pocket. */
     val slot: Int? = null,
+    /** Up for trade: shown in your trade list and to friends. */
+    val forTrade: Boolean = false,
+    /** Price alerts: notify when the market price rises to [alertAbove] or falls to [alertBelow]. */
+    val alertAbove: Double? = null,
+    val alertBelow: Double? = null,
 ) {
     /** Value of one copy: your own value, else market, else what you paid. */
     val unitValue: Double? get() = manualValue ?: marketPrice ?: purchasePrice
@@ -172,6 +177,14 @@ data class Card(
             number?.let { n -> if (setTotal != null && n.all(Char::isDigit)) "$n/$setTotal" else if (n.startsWith("#")) n else "#$n" },
         ).joinToString(" · ")
 }
+
+/** A card's market price on one day (days since 1970). One row per card per day. */
+@Entity(tableName = "price_points", primaryKeys = ["cardId", "day"])
+data class PricePoint(val cardId: Long, val day: Long, val price: Double)
+
+/** The whole collection's value on one day. */
+@Entity(tableName = "value_points")
+data class ValuePoint(@PrimaryKey val day: Long, val value: Double)
 
 /** What a folder in the Collection tab is. */
 enum class BinderKind(val label: String) {
