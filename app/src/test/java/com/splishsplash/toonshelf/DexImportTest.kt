@@ -45,6 +45,14 @@ class DexImportTest {
         assertEquals("89", jp.number)
     }
 
+    @Test fun findsCardsNamedAfterTheirDexId() {
+        val broken = com.splishsplash.toonshelf.data.Card(game = CardGame.POKEMON, name = "jpn_sv2a-192", notes = "From Dex (jpn_sv2a-192)")
+        assertEquals("jpn_sv2a-192", DexImport.placeholderId(broken))
+        assertNull(DexImport.placeholderId(broken.copy(name = "Kangaskhan ex")))
+        assertNull(DexImport.placeholderId(broken.copy(notes = "")))
+        assertTrue(DexImport.PAGE_HEADERS.getValue("Accept").startsWith("text/html"))
+    }
+
     @Test fun variants() {
         assertEquals(CardFinish.NORMAL, DexImport.finishOf(null))
         assertEquals(CardFinish.FIRST_EDITION, DexImport.finishOf("firstEdition"))

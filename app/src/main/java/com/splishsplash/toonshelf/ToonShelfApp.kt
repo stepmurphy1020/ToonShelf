@@ -41,6 +41,7 @@ class ToonShelfApp : Application() {
         container.cards.schedulePrices()
         ReleaseWorker.schedule(this)
         container.appScope.launch { container.repository.repairMissingCovers() }
+        container.appScope.launch { runCatching { container.cards.repairDexNames() } }
     }
 }
 

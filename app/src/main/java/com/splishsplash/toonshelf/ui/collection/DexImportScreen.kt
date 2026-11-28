@@ -144,7 +144,7 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
         val missing = fresh.map { it.cardId }.distinct().filter { it !in found }
         val titles = HashMap<String, Pair<String, String?>>()
         for ((i, id) in missing.withIndex()) {
-            withContext(Dispatchers.IO) { runCatching { Http.fetch("Dex", DexImport.cardPageUrl(id))?.let(DexImport::parseTitle) }.getOrNull() }?.let { titles[id] = it }
+            withContext(Dispatchers.IO) { runCatching { Http.fetch("Dex", DexImport.cardPageUrl(id), headers = DexImport.PAGE_HEADERS)?.let(DexImport::parseTitle) }.getOrNull() }?.let { titles[id] = it }
             _phase.value = Phase.Resolving(done + i + 1, done + missing.size)
             delay(150)
         }

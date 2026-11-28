@@ -33,6 +33,17 @@ object DexImport {
     fun collectionUrl(name: String) = "https://app.dextcg.com/public/users/$name/collection"
     fun cardPageUrl(cardId: String) = "https://dextcg.com/cards/$cardId"
 
+    /** Dex's card pages refuse anything but a web-page request (asking for JSON gets a 406). */
+    val PAGE_HEADERS = mapOf("Accept" to "text/html,application/xhtml+xml")
+
+    private val fromDexNote = Regex("From Dex \\(([^)]+)\\)")
+
+    /**
+     * A card imported while Dex's page couldn't be read: it was named after its Dex id. Returns that
+     * id so the real name can be looked up, or null for a card that's fine.
+     */
+    fun placeholderId(c: Card): String? = fromDexNote.find(c.notes)?.groupValues?.get(1)?.takeIf { it == c.name }
+
     /** Variant badge file name ("firstEdition", "reverseHolo"…) to a finish; no badge = the card's normal print. */
     fun finishOf(variant: String?): CardFinish = when (variant?.lowercase()?.filter(Char::isLetterOrDigit)) {
         null, "", "normal", "unlimited" -> CardFinish.NORMAL

@@ -353,6 +353,25 @@ class CardRepository(
 
     // ------------------------------------------------------------------ matching imports
 
+    /**
+     * Gives cards imported from Dex under their Dex id (1.8–1.12) their real name and set, then
+     * matches them to the card databases again. Runs once at start-up; does nothing when none need it.
+     */
+    suspend fun repairDexNames() {
+        val broken = dao.getAll().mapNotNull { c -> DexImport.placeholderId(c)?.let { c to it } }
+        if (broken.isEmpty()) return
+        var fixed = 0
+        for ((c, id) in broken) {
+            val title = withContext(Dispatchers.IO) {
+                runCatching { Http.fetch("Dex", DexImport.cardPageUrl(id), headers = DexImport.PAGE_HEADERS)?.let(DexImport::parseTitle) }.getOrNull()
+            } ?: continue
+            dao.update(c.copy(name = title.first, setName = title.second ?: c.setName, updatedAt = System.currentTimeMillis()))
+            fixed++
+            delay(200)
+        }
+        if (fixed > 0) { onChanged(); linkInBackground() }
+    }
+
     /** Hand-off from the scanner to the Add card screen, taken once when it opens. */
     @Volatile private var pendingScan: PendingScan? = null
     fun offerScan(p: PendingScan) { pendingScan = p }
