@@ -44,6 +44,8 @@ import com.splishsplash.toonshelf.ui.collection.CardImportScreen
 import com.splishsplash.toonshelf.ui.collection.CardImportViewModel
 import com.splishsplash.toonshelf.ui.collection.CollectionViewModel
 import com.splishsplash.toonshelf.ui.collection.ScanScreen
+import com.splishsplash.toonshelf.ui.collection.DexImportScreen
+import com.splishsplash.toonshelf.ui.collection.DexImportViewModel
 import com.splishsplash.toonshelf.ui.collection.ScanViewModel
 import com.splishsplash.toonshelf.ui.stats.StatsScreen
 import com.splishsplash.toonshelf.ui.stats.StatsViewModel
@@ -242,7 +244,10 @@ fun ToonShelfNav() {
             )
         }
         composable("cards/import") {
-            CardImportScreen(vm = containerViewModel { CardImportViewModel(it) }, onClose = { nav.popBackStack() })
+            CardImportScreen(vm = containerViewModel { CardImportViewModel(it) }, onClose = { nav.popBackStack() }, onDex = { nav.navigate("cards/dex") })
+        }
+        composable("cards/dex") {
+            DexImportScreen(vm = containerViewModel { DexImportViewModel(it) }, onClose = { nav.popBackStack("library", inclusive = false) })
         }
         composable(
             "friend/{owner}/binder/{id}",

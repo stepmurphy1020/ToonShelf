@@ -1,0 +1,80 @@
+package com.splishsplash.toonshelf
+
+import com.splishsplash.toonshelf.collection.CardResult
+import com.splishsplash.toonshelf.collection.DexImport
+import com.splishsplash.toonshelf.data.CardFinish
+import com.splishsplash.toonshelf.data.CardGame
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The snapshot is in the shape the page script returns, as WebView hands it back (JSON-quoted). */
+class DexImportTest {
+    @Test fun profileLinks() {
+        assertEquals("SomeCollector", DexImport.profileName("https://dextcg.com/users/SomeCollector"))
+        assertEquals("SomeCollector", DexImport.profileName("app.dextcg.com/public/users/SomeCollector/collection"))
+        assertEquals("Some_Collector", DexImport.profileName(" @Some_Collector "))
+        assertNull(DexImport.profileName("not a link at all"))
+        assertEquals("https://app.dextcg.com/public/users/A/collection", DexImport.collectionUrl("A"))
+    }
+
+    private val snapshot = "\"" + """
+        {"tiles":[
+          ["u1","/cards/base2-21","firstEdition","https://img.example/base2%2F21_thumbnail.png"],
+          ["u2","/cards/base2-21","",""],
+          ["u3","/cards/base2-21","",""],
+          ["u4","/cards/jpn_m1s-89","",""],
+          ["u4","/cards/jpn_m1s-89","",""]
+        ],"atEnd":true,"error":false}
+    """.trimIndent().replace("\"", "\\\"").replace("\n", "") + "\""
+
+    @Test fun readsAndGroupsCopies() {
+        val snap = DexImport.parseSnapshot(snapshot)
+        assertTrue(snap.atEnd)
+        assertFalse(snap.error)
+        assertEquals(5, snap.tiles.size)
+        val entries = DexImport.group(snap.tiles).associateBy { it.cardId to it.finish }
+        assertEquals(1, entries.getValue("base2-21" to CardFinish.FIRST_EDITION).quantity)
+        assertEquals(2, entries.getValue("base2-21" to CardFinish.NORMAL).quantity)
+        // The same copy seen twice while scrolling counts once.
+        val jp = entries.getValue("jpn_m1s-89" to CardFinish.NORMAL)
+        assertEquals(1, jp.quantity)
+        assertTrue(jp.japanese)
+        assertEquals("89", jp.number)
+    }
+
+    @Test fun variants() {
+        assertEquals(CardFinish.NORMAL, DexImport.finishOf(null))
+        assertEquals(CardFinish.FIRST_EDITION, DexImport.finishOf("firstEdition"))
+        assertEquals(CardFinish.REVERSE_HOLO, DexImport.finishOf("reverseHolo"))
+        assertEquals(CardFinish.HOLO, DexImport.finishOf("holo"))
+    }
+
+    @Test fun cardPageTitles() {
+        assertEquals("Mega Kangaskhan ex" to "Mega Symphonia", DexImport.parseTitle("<title>Mega Kangaskhan ex - Mega Symphonia | Dex - for TCG Collectors</title>"))
+        assertEquals("Kangaskhan" to "Trading Card Game Classic: Blastoise & Suicune ex Deck",
+            DexImport.parseTitle("<title>Kangaskhan - Trading Card Game Classic: Blastoise &amp; Suicune ex Deck | Dex - for TCG Collectors</title>"))
+        assertNull(DexImport.parseTitle("<title>Dex - for TCG Collectors</title>"))
+    }
+
+    @Test fun draftsUseTheDatabaseOrDexNames() {
+        val entries = DexImport.group(DexImport.parseSnapshot(snapshot).tiles)
+        val found = mapOf(
+            "base2-21" to CardResult(CardGame.POKEMON, "base2-21", "Kangaskhan", "Jungle", "base2", "21", "Rare", 64, "https://img/k.png",
+                mapOf(CardFinish.HOLO to 5.0, CardFinish.FIRST_EDITION to 12.0), "1999"),
+        )
+        val drafts = DexImport.drafts(entries, found, mapOf("jpn_m1s-89" to ("Mega Kangaskhan ex" to "Mega Symphonia")), "Dex", 0L)
+        val first = drafts.single { it.card.finish == CardFinish.FIRST_EDITION }.card
+        assertEquals(12.0, first.marketPrice!!, 0.0)
+        // No badge on a holo-only card: its normal print is the holo.
+        val plain = drafts.single { it.card.name == "Kangaskhan" && it.card.finish == CardFinish.HOLO }.card
+        assertEquals(2, plain.quantity)
+        assertEquals("base2-21", plain.sourceId)
+        val jp = drafts.single { it.card.language == "Japanese" }.card
+        assertEquals("Mega Kangaskhan ex", jp.name)
+        assertEquals("Mega Symphonia", jp.setName)
+        assertTrue(drafts.all { it.binderName == "Dex" })
+    }
+}

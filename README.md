@@ -36,7 +36,8 @@
 - **Collection tab for trading cards.** Binders, card search with images and market prices for **Pokémon**, **Magic**,
   **Yu-Gi-Oh!** and **One Piece**, plus Naruto, sports and anything else by hand with your own photo. Finish, condition,
   copies, graded slabs (PSA, BGS, CGC…), what you paid, collection value, wishlist and set completion. Import CSV
-  exports from ManaBox, Collectr, CollX, TCGplayer and spreadsheets. Prices refresh daily.
+  exports from ManaBox, Collectr, CollX, TCGplayer and spreadsheets, or read a public Dex profile straight from its link.
+  Prices refresh daily.
 - **Card scanner.** Point the camera at a card: its name, number or set code is read on the phone and looked up,
   so adding a stack is tap, tap, next. Point it at a PSA slab label and the cert is looked up with PSA.
 - **Three themes:** Pastel Light, Pastel Dark and Paper & Ink.

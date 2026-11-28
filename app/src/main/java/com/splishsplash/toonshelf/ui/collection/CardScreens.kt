@@ -678,7 +678,7 @@ class CardImportViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun CardImportScreen(vm: CardImportViewModel, onClose: () -> Unit) {
+fun CardImportScreen(vm: CardImportViewModel, onClose: () -> Unit, onDex: () -> Unit = {}) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -697,6 +697,18 @@ fun CardImportScreen(vm: CardImportViewModel, onClose: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         ToonButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Choose CSV file") }
+                    }
+                }
+            }
+            item {
+                ToonCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("From a Dex profile", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "No export needed: paste your public Dex profile link and ToonShelf reads the collection off it.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        ToonButton(onClick = onDex, kind = ButtonKind.OUTLINED, small = true) { Text("Import from Dex") }
                     }
                 }
             }

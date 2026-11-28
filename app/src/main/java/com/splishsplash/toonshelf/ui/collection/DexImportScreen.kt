@@ -1,0 +1,255 @@
+package com.splishsplash.toonshelf.ui.collection
+
+import android.annotation.SuppressLint
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.splishsplash.toonshelf.AppContainer
+import com.splishsplash.toonshelf.collection.CardDraft
+import com.splishsplash.toonshelf.collection.CardResult
+import com.splishsplash.toonshelf.collection.DexImport
+import com.splishsplash.toonshelf.data.CardGame
+import com.splishsplash.toonshelf.online.Http
+import com.splishsplash.toonshelf.ui.components.ToonButton
+import com.splishsplash.toonshelf.ui.components.ToonCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Import from a public Dex profile: the collection page is opened in a hidden-ish web view, scrolled
+ * to the end while every card link is noted, then the cards are looked up and previewed.
+ */
+class DexImportViewModel(private val c: AppContainer) : ViewModel() {
+    sealed interface Phase {
+        data object Enter : Phase
+        data class Reading(val name: String, val found: Int) : Phase
+        data class Resolving(val done: Int, val total: Int) : Phase
+        data class Preview(val name: String, val drafts: List<CardDraft>, val copies: Int, val matched: Int, val skipped: Int, val entryIds: List<String>) : Phase
+        data class Problem(val message: String) : Phase
+    }
+
+    private val prefs = c.appContext.getSharedPreferences("cards", 0)
+    val savedProfile: String = prefs.getString("dexProfile", null).orEmpty()
+    private val _phase = MutableStateFlow<Phase>(Phase.Enter)
+    val phase: StateFlow<Phase> = _phase.asStateFlow()
+
+    private var steps = 0
+    private var stableAtEnd = 0
+    private var lastCount = -1
+
+    fun start(input: String) {
+        val name = DexImport.profileName(input) ?: run { _phase.value = Phase.Problem("Paste your Dex profile link, like dextcg.com/users/YourName, or just the name."); return }
+        prefs.edit().putString("dexProfile", input.trim()).apply()
+        steps = 0; stableAtEnd = 0; lastCount = -1
+        _phase.value = Phase.Reading(name, 0)
+    }
+
+    fun reset() { _phase.value = Phase.Enter }
+
+    /** One scroll step's report from the page. Returns true while more steps are wanted. */
+    fun onSnapshot(json: String?): Boolean {
+        val reading = _phase.value as? Phase.Reading ?: return false
+        steps++
+        val snap = json?.let { runCatching { DexImport.parseSnapshot(it) }.getOrNull() }
+        if (snap == null) return steps < 40
+        if (snap.error) { _phase.value = Phase.Problem("Dex couldn't show that collection. Make sure the profile and its collection are set to public in Dex (Dashboard › Edit)."); return false }
+        val count = snap.tiles.size
+        _phase.value = reading.copy(found = count)
+        if (count == 0 && steps >= 30) { _phase.value = Phase.Problem("No cards showed up. Is the collection public and does it have cards?"); return false }
+        stableAtEnd = if (snap.atEnd && count == lastCount) stableAtEnd + 1 else 0
+        lastCount = count
+        // Done once the list sits at the bottom with nothing new for a few steps (Dex loads more as you scroll).
+        if ((count > 0 && stableAtEnd >= 4) || steps >= 3_000) { resolve(reading.name, snap.tiles); return false }
+        return true
+    }
+
+    private fun seenKey(name: String) = "dexSeen:" + name.lowercase()
+
+    private fun resolve(name: String, tiles: List<DexImport.Tile>) = viewModelScope.launch {
+        // Copies imported on an earlier run are left out, so reading the profile again only adds new cards.
+        val seen = prefs.getStringSet(seenKey(name), emptySet())!!
+        val all = DexImport.group(tiles)
+        val fresh = all.mapNotNull { e ->
+            val left = e.entryIds.filter { it !in seen }
+            if (left.isEmpty()) null else e.copy(quantity = left.size, entryIds = left)
+        }
+        val skipped = all.sumOf { it.quantity } - fresh.sumOf { it.quantity }
+        val ids = fresh.filter { !it.japanese }.map { it.cardId }.distinct()
+        val total = ids.size + 1
+        _phase.value = Phase.Resolving(0, total)
+
+        val found = HashMap<String, CardResult>()
+        var done = 0
+        for (chunk in ids.chunked(25)) {
+            runCatching { c.cards.lookupIds(CardGame.POKEMON, chunk) }.onSuccess { found.putAll(it) }
+            done += chunk.size
+            _phase.value = Phase.Resolving(done, total + (fresh.size - found.size))
+        }
+        // Anything the Pokémon database didn't return (Japanese cards, or it was down) is named from Dex's card page.
+        val missing = fresh.map { it.cardId }.distinct().filter { it !in found }
+        val titles = HashMap<String, Pair<String, String?>>()
+        for ((i, id) in missing.withIndex()) {
+            withContext(Dispatchers.IO) { runCatching { Http.fetch("Dex", DexImport.cardPageUrl(id))?.let(DexImport::parseTitle) }.getOrNull() }?.let { titles[id] = it }
+            _phase.value = Phase.Resolving(done + i + 1, done + missing.size)
+            delay(150)
+        }
+        val drafts = DexImport.drafts(fresh, found, titles, binder = "Dex", now = System.currentTimeMillis())
+        _phase.value = Phase.Preview(
+            name, drafts, copies = fresh.sumOf { it.quantity }, matched = fresh.count { it.cardId in found },
+            skipped = skipped, entryIds = fresh.flatMap { it.entryIds },
+        )
+    }
+
+    fun import(onDone: (String) -> Unit) = viewModelScope.launch {
+        val p = _phase.value as? Phase.Preview ?: return@launch
+        val n = c.cards.importDrafts(p.drafts)
+        prefs.edit().putStringSet(seenKey(p.name), prefs.getStringSet(seenKey(p.name), emptySet())!! + p.entryIds).apply()
+        onDone("Imported ${p.copies} cards from Dex into the \"Dex\" binder ($n entries). Prices fill in shortly.")
+    }
+}
+
+@Composable
+fun DexImportScreen(vm: DexImportViewModel, onClose: () -> Unit) {
+    val phase by vm.phase.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackBar("Import from Dex", onClose) }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (val p = phase) {
+                DexImportViewModel.Phase.Enter, is DexImportViewModel.Phase.Problem -> EnterStep(vm, (p as? DexImportViewModel.Phase.Problem)?.message)
+                is DexImportViewModel.Phase.Reading -> ReadingStep(vm, p)
+                is DexImportViewModel.Phase.Resolving -> {
+                    Text("Looking the cards up…", style = MaterialTheme.typography.titleMedium)
+                    LinearProgressIndicator(progress = { if (p.total == 0) 0f else p.done.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
+                    Text("${p.done} of ${p.total}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                is DexImportViewModel.Phase.Preview -> PreviewStep(p, onImport = {
+                    vm.import { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show(); onClose() }
+                }, onBack = vm::reset)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnterStep(vm: DexImportViewModel, problem: String?) {
+    var text by rememberSaveable { mutableStateOf(vm.savedProfile) }
+    Text(
+        "Dex has no free export, but a public profile shows your collection. Paste your profile link and ToonShelf reads " +
+            "the cards off that page, then shows you what it found before anything is added.",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+        text, { text = it }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text("Dex profile link or name") }, placeholder = { Text("dextcg.com/users/YourName") },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { vm.start(text) }),
+        isError = problem != null, supportingText = problem?.let { m -> { Text(m) } },
+    )
+    ToonButton(onClick = { vm.start(text) }, enabled = text.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Read collection") }
+    Text(
+        "In Dex, set your profile and collection to public (Dashboard › Edit). Reading again later only adds cards you didn't import before.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Shows the Dex page while it's read, so you can see it scrolling through your cards. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun ReadingStep(vm: DexImportViewModel, p: DexImportViewModel.Phase.Reading) {
+    val context = LocalContext.current
+    var loaded by remember { mutableStateOf(false) }
+    val web = remember {
+        WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) { loaded = true }
+            }
+            loadUrl(DexImport.collectionUrl(p.name))
+        }
+    }
+    LaunchedEffect(loaded) {
+        if (!loaded) return@LaunchedEffect
+        delay(2_500) // let the app draw its first cards
+        var more = true
+        while (more) {
+            val result = kotlinx.coroutines.CompletableDeferred<String?>()
+            web.evaluateJavascript(DexImport.STEP_SCRIPT) { result.complete(it) }
+            more = vm.onSnapshot(result.await())
+            delay(700)
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CircularProgressIndicator(Modifier.height(24.dp))
+        Column {
+            Text("Reading ${p.name}'s collection…", style = MaterialTheme.typography.titleMedium)
+            Text("${p.found} cards so far. Big collections take a few minutes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    AndroidView({ web }, Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(16.dp)))
+}
+
+@Composable
+private fun PreviewStep(p: DexImportViewModel.Phase.Preview, onImport: () -> Unit, onBack: () -> Unit) {
+    ToonCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (p.copies == 0) "Nothing new" else "${p.copies} cards found", style = MaterialTheme.typography.titleMedium)
+            Text(
+                buildString {
+                    append("${p.drafts.size} different · ${p.matched} found in the Pokémon database")
+                    val byName = p.drafts.size - p.matched
+                    if (byName > 0) append(" · $byName named from Dex (Japanese cards, or the database was busy; they're matched again in the background)")
+                    if (p.skipped > 0) append(" · ${p.skipped} already imported earlier, skipped")
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToonButton(onClick = onImport, enabled = p.drafts.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Import into \"Dex\" binder") }
+            }
+            androidx.compose.material3.TextButton(onClick = onBack) { Text("Start over") }
+        }
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(p.drafts) { d -> CardRow(d.card, onClick = {}) }
+    }
+}

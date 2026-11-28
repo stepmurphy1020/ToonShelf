@@ -115,6 +115,10 @@ class CardRepository(
     val sources: Map<CardGame, CardSource> = listOf(PokemonCards(), ScryfallCards(), YgoCards(), OnePieceCards(onePiece)).associateBy { it.game }
     private val pacing = sources.keys.associateWith { Mutex() to LongArray(1) }
 
+    /** Looks cards up by the database's own ids (e.g. Pokémon TCG API ids read from a Dex profile). */
+    suspend fun lookupIds(game: CardGame, ids: List<String>): Map<String, CardResult> =
+        if (ids.isEmpty()) emptyMap() else paced(game) { sources.getValue(game).lookup(ids) }
+
     private suspend fun <T> paced(game: CardGame, block: () -> T): T {
         val (m, last) = pacing.getValue(game)
         val gap = sources.getValue(game).minIntervalMs
