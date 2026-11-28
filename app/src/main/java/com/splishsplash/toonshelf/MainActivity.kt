@@ -43,6 +43,8 @@ import com.splishsplash.toonshelf.ui.collection.CardEditViewModel
 import com.splishsplash.toonshelf.ui.collection.CardImportScreen
 import com.splishsplash.toonshelf.ui.collection.CardImportViewModel
 import com.splishsplash.toonshelf.ui.collection.CollectionViewModel
+import com.splishsplash.toonshelf.ui.collection.ScanScreen
+import com.splishsplash.toonshelf.ui.collection.ScanViewModel
 import com.splishsplash.toonshelf.ui.stats.StatsScreen
 import com.splishsplash.toonshelf.ui.stats.StatsViewModel
 import com.splishsplash.toonshelf.ui.friends.FriendEntryScreen
@@ -169,6 +171,7 @@ fun ToonShelfNav() {
                 onOpenCard = { id -> nav.navigate("card/$id") },
                 onAddCard = { nav.navigate("card/edit?id=0") },
                 onImportCards = { nav.navigate("cards/import") },
+                onScanCards = { nav.navigate("card/scan") },
             )
         }
         composable("friend/{owner}", arguments = listOf(navArgument("owner") { type = NavType.StringType })) { entry ->
@@ -206,23 +209,36 @@ fun ToonShelfNav() {
             )
         }
         composable(
-            "card/edit?id={id}&binder={binder}&wish={wish}",
+            "card/edit?id={id}&binder={binder}&wish={wish}&scan={scan}",
             arguments = listOf(
                 navArgument("id") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("binder") { type = NavType.LongType; defaultValue = -1L },
                 navArgument("wish") { type = NavType.BoolType; defaultValue = false },
+                navArgument("scan") { type = NavType.IntType; defaultValue = 0 },
             ),
         ) { entry ->
             val id = entry.arguments?.getLong("id") ?: 0L
             val binder = entry.arguments?.getLong("binder")?.takeIf { it >= 0 }
             val wish = entry.arguments?.getBoolean("wish") ?: false
+            // Each scan opens a fresh form (its own key), and saving goes back to the scanner for the next card.
+            val scan = entry.arguments?.getInt("scan") ?: 0
+            val context = androidx.compose.ui.platform.LocalContext.current
             CardEditScreen(
-                vm = containerViewModel("card-edit-$id-$binder-$wish") { CardEditViewModel(it, id, binder, wish, null) },
+                vm = containerViewModel("card-edit-$id-$binder-$wish-$scan") { CardEditViewModel(it, id, binder, wish, null) },
                 onClose = { nav.popBackStack() },
                 onSaved = { saved ->
                     nav.popBackStack()
-                    if (id == 0L) nav.navigate("card/$saved")
+                    if (scan != 0) android.widget.Toast.makeText(context, "Added. Scan the next one.", android.widget.Toast.LENGTH_SHORT).show()
+                    else if (id == 0L) nav.navigate("card/$saved")
                 },
+            )
+        }
+        composable("card/scan?binder={binder}", arguments = listOf(navArgument("binder") { type = NavType.LongType; defaultValue = -1L })) { entry ->
+            val binder = entry.arguments?.getLong("binder") ?: -1L
+            ScanScreen(
+                vm = containerViewModel { ScanViewModel(it) },
+                onBack = { nav.popBackStack() },
+                onOpenAdd = { nav.navigate("card/edit?id=0&binder=$binder&scan=${System.nanoTime().toInt() or 1}") },
             )
         }
         composable("cards/import") {

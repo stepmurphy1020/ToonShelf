@@ -14,8 +14,8 @@ android {
         applicationId = "com.splishsplash.toonshelf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
 
     // Official releases are signed with a private key that never goes in the repo. Its details live
@@ -81,6 +81,13 @@ dependencies {
     implementation(libs.coil.network.okhttp)
 
     implementation(libs.work.runtime.ktx)
+
+    // Card scanner: camera preview + on-device text recognition (ML Kit via Play services, so the APK stays small).
+    implementation(libs.camerax.core)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
+    implementation(libs.mlkit.text)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

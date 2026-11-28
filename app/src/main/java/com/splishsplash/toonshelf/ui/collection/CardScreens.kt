@@ -83,6 +83,7 @@ import com.splishsplash.toonshelf.collection.CardImport
 import com.splishsplash.toonshelf.collection.CardResult
 import com.splishsplash.toonshelf.collection.CardSort
 import com.splishsplash.toonshelf.collection.sortCards
+import com.splishsplash.toonshelf.collection.lookupPsa as psaLookup
 import com.splishsplash.toonshelf.collection.toCard
 import com.splishsplash.toonshelf.data.Binder
 import com.splishsplash.toonshelf.data.Card
@@ -109,7 +110,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 @Composable
-private fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+internal fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
@@ -324,19 +325,59 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
 
     private fun lastGame(): String? = c.appContext.getSharedPreferences("cards", 0).getString("lastGame", null)
 
+    private fun formOf(k: Card) = CardForm(
+        id = k.id, game = k.game, name = k.name, setName = k.setName.orEmpty(), setCode = k.setCode.orEmpty(),
+        number = k.number.orEmpty(), rarity = k.rarity.orEmpty(), year = k.year.orEmpty(), subject = k.subject.orEmpty(),
+        team = k.team.orEmpty(), finish = k.finish, condition = k.condition, language = k.language.orEmpty(),
+        quantity = k.quantity, paid = k.purchasePrice?.let { "%.2f".format(it) }.orEmpty(),
+        myValue = k.manualValue?.let { "%.2f".format(it) }.orEmpty(), graded = k.grader != null,
+        grader = k.grader ?: Grader.PSA, grade = k.grade.orEmpty(), cert = k.certNumber.orEmpty(),
+        binderId = k.binderId, wishlist = k.wishlist, notes = k.notes, base = k,
+    )
+
     init {
         if (editId != 0L) viewModelScope.launch {
-            c.cards.get(editId)?.let { k ->
-                _form.value = CardForm(
-                    id = k.id, game = k.game, name = k.name, setName = k.setName.orEmpty(), setCode = k.setCode.orEmpty(),
-                    number = k.number.orEmpty(), rarity = k.rarity.orEmpty(), year = k.year.orEmpty(), subject = k.subject.orEmpty(),
-                    team = k.team.orEmpty(), finish = k.finish, condition = k.condition, language = k.language.orEmpty(),
-                    quantity = k.quantity, paid = k.purchasePrice?.let { "%.2f".format(it) }.orEmpty(),
-                    myValue = k.manualValue?.let { "%.2f".format(it) }.orEmpty(), graded = k.grader != null,
-                    grader = k.grader ?: Grader.PSA, grade = k.grade.orEmpty(), cert = k.certNumber.orEmpty(),
-                    binderId = k.binderId, wishlist = k.wishlist, notes = k.notes, base = k,
-                )
+            c.cards.get(editId)?.let { k -> _form.value = formOf(k) }
+        } else when (val p = c.cards.takePendingScan()) {
+            is com.splishsplash.toonshelf.collection.PendingScan.Pick -> { _form.update { it.copy(game = p.result.game) }; pick(p.result) }
+            is com.splishsplash.toonshelf.collection.PendingScan.Draft -> {
+                val f = _form.value
+                _form.value = formOf(p.card).copy(binderId = f.binderId, wishlist = f.wishlist)
+                _editing.value = true
             }
+            is com.splishsplash.toonshelf.collection.PendingScan.Query -> { _form.update { it.copy(game = p.game) }; runSearch(p.text) }
+            null -> Unit
+        }
+    }
+
+    /** PSA cert lookup from the details form: fills in what PSA knows, keeps what you typed elsewhere. */
+    data class Psa(val busy: Boolean = false, val message: String? = null)
+    private val _psa = MutableStateFlow(Psa())
+    val psa: StateFlow<Psa> = _psa.asStateFlow()
+    val hasPsaToken: Boolean get() = !c.prefs.psaToken.value.isNullOrBlank()
+
+    fun lookupPsa() {
+        val cert = _form.value.cert
+        _psa.value = Psa(busy = true)
+        viewModelScope.launch {
+            val r = runCatching { c.psaLookup(cert) }
+            r.onSuccess { found ->
+                if (found == null) { _psa.value = Psa(message = "PSA has no cert $cert. Check the number on the label."); return@onSuccess }
+                val k = found.toCard()
+                _form.update { f ->
+                    f.copy(
+                        game = if (f.result == null) k.game else f.game,
+                        name = if (f.result == null || f.name.isBlank()) k.name else f.name,
+                        setName = f.setName.ifBlank { k.setName.orEmpty() }, number = f.number.ifBlank { k.number.orEmpty() },
+                        year = f.year.ifBlank { k.year.orEmpty() }, subject = f.subject.ifBlank { k.subject.orEmpty() },
+                        graded = true, grader = Grader.PSA, grade = k.grade.orEmpty(), cert = found.cert,
+                        notes = f.notes.ifBlank { k.notes },
+                        // Keeps PSA's photo when the card wasn't picked from a database.
+                        base = f.base ?: if (f.result == null) k else null,
+                    )
+                }
+                _psa.value = Psa(message = "Filled in from PSA · ${(100 - c.prefs.psaCallsToday()).coerceAtLeast(0)} lookups left today")
+            }.onFailure { e -> _psa.value = Psa(message = e.message ?: "Couldn't reach PSA.") }
         }
     }
 
@@ -437,7 +478,7 @@ fun CardEditScreen(vm: CardEditViewModel, onClose: () -> Unit, onSaved: (Long) -
 
 @Composable
 private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEditViewModel, modifier: Modifier) {
-    var q by rememberSaveable { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf(search.query) }
     LazyVerticalGrid(
         GridCells.Fixed(3), modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -570,6 +611,19 @@ private fun DetailsForm(f: CardForm, binders: List<Binder>, vm: CardEditViewMode
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(0.6f)) { field("Grade", f.grade, KeyboardType.Decimal) { v -> vm.update { it.copy(grade = v) } } }
                 Box(Modifier.weight(1f)) { field("Cert number", f.cert, KeyboardType.Number) { v -> vm.update { it.copy(cert = v) } } }
+            }
+            if (f.grader == Grader.PSA) {
+                val psa by vm.psa.collectAsStateWithLifecycle()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        psa.message ?: if (vm.hasPsaToken) "Fill this card in from PSA's records." else "Add a PSA API token in Settings › Collection to look slabs up.",
+                        Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = vm::lookupPsa,
+                        enabled = !psa.busy && vm.hasPsaToken && com.splishsplash.toonshelf.collection.PsaClient.cleanCert(f.cert) != null,
+                    ) { Text(if (psa.busy) "Looking up…" else "Look up") }
+                }
             }
         }
 

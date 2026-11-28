@@ -238,6 +238,7 @@ fun CollectionPane(
     onOpenCard: (Long) -> Unit,
     onAddCard: () -> Unit = {},
     onImport: () -> Unit = {},
+    onScan: () -> Unit = {},
 ) {
     val st by vm.state.collectAsStateWithLifecycle()
     val link by vm.link.collectAsStateWithLifecycle()
@@ -256,7 +257,7 @@ fun CollectionPane(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "header") { ValueHeader(st, vm, refreshing, onAddCard, onImport, onRefresh = {
+        item(key = "header") { ValueHeader(st, vm, refreshing, onAddCard, onImport, onScan, onRefresh = {
             vm.refreshPrices { n ->
                 Toast.makeText(context, if (n < 0) "Couldn't refresh prices (offline?)" else "Updated $n prices", Toast.LENGTH_SHORT).show()
             }
@@ -344,7 +345,7 @@ fun CollectionPane(
 }
 
 @Composable
-private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, refreshing: Boolean, onAdd: () -> Unit, onImport: () -> Unit, onRefresh: () -> Unit) {
+private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, refreshing: Boolean, onAdd: () -> Unit, onImport: () -> Unit, onScan: () -> Unit, onRefresh: () -> Unit) {
     val s = st.summary
     ToonCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -367,6 +368,7 @@ private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, refreshing
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ToonButton(onClick = onAdd, modifier = Modifier.weight(1f), small = true) { Text("Add card") }
+                    ToonButton(onClick = onScan, kind = ButtonKind.TONAL, modifier = Modifier.weight(1f), small = true) { Text("Scan") }
                     ToonButton(onClick = onImport, kind = ButtonKind.OUTLINED, modifier = Modifier.weight(1f), small = true) { Text("Import") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

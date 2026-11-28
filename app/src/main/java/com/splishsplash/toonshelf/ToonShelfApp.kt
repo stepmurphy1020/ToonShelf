@@ -147,6 +147,23 @@ class AppPrefs(context: Context) {
         _tmdbKey.value = v
     }
 
+    /** Your PSA Public API token (psacard.com/publicapi), for looking slabs up by cert number. */
+    private val _psaToken = MutableStateFlow(prefs.getString("psaToken", null))
+    val psaToken: StateFlow<String?> = _psaToken.asStateFlow()
+    fun setPsaToken(token: String?) {
+        val v = token?.trim()?.removePrefix("bearer ")?.removePrefix("Bearer ")?.trim()?.ifEmpty { null }
+        prefs.edit().putString("psaToken", v).apply()
+        _psaToken.value = v
+    }
+
+    /** PSA's free tier allows 100 calls a day; counted here so the scanner can say how many are left. */
+    fun psaCallsToday(): Int =
+        if (prefs.getString("psaDay", null) == today()) prefs.getInt("psaCalls", 0) else 0
+    fun countPsaCalls(n: Int) {
+        prefs.edit().putString("psaDay", today()).putInt("psaCalls", psaCallsToday() + n).apply()
+    }
+    private fun today(): String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+
     fun hasKey(source: MetaSource): Boolean = when (source) {
         MetaSource.MYANIMELIST -> !_malClientId.value.isNullOrBlank()
         MetaSource.TMDB -> !_tmdbKey.value.isNullOrBlank()

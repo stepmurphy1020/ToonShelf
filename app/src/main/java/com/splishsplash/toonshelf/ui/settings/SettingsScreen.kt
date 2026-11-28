@@ -290,6 +290,18 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
                 }
             }
 
+            // Collection
+            Spacer(Modifier.height(4.dp))
+            Text("Collection", style = MaterialTheme.typography.titleMedium)
+            val psaToken by vm.c.prefs.psaToken.collectAsStateWithLifecycle()
+            KeyField(
+                saved = psaToken, label = "PSA API token",
+                help = "Optional, for looking graded PSA slabs up by cert number (100 free lookups a day). Sign in at " +
+                    "psacard.com/publicapi, generate an access token and paste it here. It stays on this phone.",
+                onSave = vm.c.prefs::setPsaToken,
+                check = { t -> if (t.length < 20) "That looks too short. Copy the whole access token." else null },
+            )
+
             // Backup
             Spacer(Modifier.height(4.dp))
             Text("Backup", style = MaterialTheme.typography.titleMedium)

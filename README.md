@@ -37,6 +37,8 @@
   **Yu-Gi-Oh!** and **One Piece**, plus Naruto, sports and anything else by hand with your own photo. Finish, condition,
   copies, graded slabs (PSA, BGS, CGC…), what you paid, collection value, wishlist and set completion. Import CSV
   exports from ManaBox, Collectr, CollX, TCGplayer and spreadsheets. Prices refresh daily.
+- **Card scanner.** Point the camera at a card: its name, number or set code is read on the phone and looked up,
+  so adding a stack is tap, tap, next. Point it at a PSA slab label and the cert is looked up with PSA.
 - **Three themes:** Pastel Light, Pastel Dark and Paper & Ink.
 
 ## Install
@@ -59,14 +61,16 @@ Everything works without these; they add lookups.
 |---|---|---|
 | MyAnimeList Client ID | MAL lookups, and importing your MAL list by username | myanimelist.net › Account Settings › API › Create ID (app type *other*) |
 | TMDB API key | Movie lookups and a second source for shows | themoviedb.org › Settings › API |
+| PSA API token | Looking graded PSA slabs up by cert number (100 a day) | psacard.com/publicapi › generate a token |
 
-Keys are stored only on your phone (Settings › Online sources).
+Keys are stored only on your phone (Settings › Online sources and Settings › Collection).
 
 ## Privacy
 
 Your shelf lives on your phone. The app only talks to the internet to look up titles (it sends the title,
 nothing else from your list), load covers, and — if you set them up — write your backup or shared shelf
-file to the place you picked. There are no accounts, ads or analytics.
+file to the place you picked. The card scanner reads text on the phone (Google's on-device ML Kit); camera
+frames are never saved or uploaded, only the name or number it read is searched. There are no accounts, ads or analytics.
 
 ## Credits
 
@@ -75,7 +79,7 @@ Info and covers come from [MangaDex](https://mangadex.org), [AniList](https://an
 [TMDB](https://www.themoviedb.org) and [TVmaze](https://www.tvmaze.com) (TVmaze data is CC BY-SA).
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 Card data and images come from [Scryfall](https://scryfall.com), the [Pokémon TCG API](https://pokemontcg.io),
-[YGOPRODeck](https://ygoprodeck.com) and [OPTCG API](https://optcgapi.com); market prices are estimates from those
+[YGOPRODeck](https://ygoprodeck.com) and [OPTCG API](https://optcgapi.com), and slab details from the [PSA Public API](https://www.psacard.com/publicapi); market prices are estimates from those
 sources. Pokémon, Magic: The Gathering, Yu-Gi-Oh! and One Piece Card Game are trademarks of their respective owners.
 ToonShelf is not affiliated with any of these sites. Covers and posters belong to their creators and publishers.
 

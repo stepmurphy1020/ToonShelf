@@ -59,6 +59,16 @@ fun bestMatch(card: Card, results: List<CardResult>): CardResult? {
     return pool.firstOrNull { it.name.equals(card.name, ignoreCase = true) } ?: pool.firstOrNull()
 }
 
+/** What the scanner found, for the Add card screen to open with. */
+sealed interface PendingScan {
+    /** A printing tapped in the scanner's results. */
+    data class Pick(val result: CardResult) : PendingScan
+    /** A pre-filled card (PSA slab, or what was read off a card with no database). */
+    data class Draft(val card: Card) : PendingScan
+    /** No match picked: open the search with this text. */
+    data class Query(val game: CardGame, val text: String) : PendingScan
+}
+
 data class LinkProgress(val running: Boolean = false, val done: Int = 0, val total: Int = 0, val matched: Int = 0, val message: String? = null)
 
 class CardRepository(
@@ -295,6 +305,11 @@ class CardRepository(
     }
 
     // ------------------------------------------------------------------ matching imports
+
+    /** Hand-off from the scanner to the Add card screen, taken once when it opens. */
+    @Volatile private var pendingScan: PendingScan? = null
+    fun offerScan(p: PendingScan) { pendingScan = p }
+    fun takePendingScan(): PendingScan? = pendingScan.also { pendingScan = null }
 
     private val _link = MutableStateFlow(LinkProgress())
     val link: StateFlow<LinkProgress> = _link.asStateFlow()
