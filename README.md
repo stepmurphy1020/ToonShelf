@@ -23,7 +23,8 @@
   MangaDex / AniList / MyAnimeList ids), so *Solo Leveling* and *Na Honjaman Level Up* are one entry —
   while separate seasons stay separate.
 - **Smart import.** Paste or open a list from a notes app, CSV, JSON or a MyAnimeList export, or pull your
-  public MyAnimeList list by username. Everything is previewed before anything is saved.
+  public MyAnimeList list by username, or bring in your MangaDex library (statuses, follows, ratings and last chapter
+  read) with a free MangaDex personal API client. Everything is previewed before anything is saved.
 - **Covers, alternate titles, genres and episode lengths, filled in for you** from MangaDex, AniList,
   MangaUpdates, Kitsu, MyAnimeList, TMDB and TVmaze. Only exact title matches are applied automatically;
   near misses wait for you to confirm.
@@ -62,6 +63,7 @@ Everything works without these; they add lookups.
 |---|---|---|
 | MyAnimeList Client ID | MAL lookups, and importing your MAL list by username | myanimelist.net › Account Settings › API › Create ID (app type *other*) |
 | TMDB API key | Movie lookups and a second source for shows | themoviedb.org › Settings › API |
+| MangaDex personal client | Importing your MangaDex library | mangadex.org › Settings › API Clients |
 | PSA API token | Looking graded PSA slabs up by cert number (100 a day) | psacard.com/publicapi › generate a token |
 
 Keys are stored only on your phone (Settings › Online sources and Settings › Collection).

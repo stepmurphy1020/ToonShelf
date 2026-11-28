@@ -147,6 +147,17 @@ class AppPrefs(context: Context) {
         _tmdbKey.value = v
     }
 
+    /** MangaDex personal API client and username for importing your library. The password is never stored. */
+    var mangaDexClientId: String
+        get() = prefs.getString("mdClientId", null).orEmpty()
+        set(v) { prefs.edit().putString("mdClientId", v.trim()).apply() }
+    var mangaDexSecret: String
+        get() = prefs.getString("mdSecret", null).orEmpty()
+        set(v) { prefs.edit().putString("mdSecret", v.trim()).apply() }
+    var mangaDexUser: String
+        get() = prefs.getString("mdUser", null).orEmpty()
+        set(v) { prefs.edit().putString("mdUser", v.trim()).apply() }
+
     /** Your PSA Public API token (psacard.com/publicapi), for looking slabs up by cert number. */
     private val _psaToken = MutableStateFlow(prefs.getString("psaToken", null))
     val psaToken: StateFlow<String?> = _psaToken.asStateFlow()

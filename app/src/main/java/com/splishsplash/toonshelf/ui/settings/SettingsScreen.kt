@@ -82,6 +82,7 @@ import com.splishsplash.toonshelf.ui.components.hardShadow
 import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
 import com.splishsplash.toonshelf.ui.theme.ToonShelfTheme
 import com.splishsplash.toonshelf.ui.theme.ToonTheme
+import com.splishsplash.toonshelf.online.MangaDexLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,6 +99,26 @@ class SettingsViewModel(val c: AppContainer) : ViewModel() {
     val malBusy: StateFlow<Boolean> = _malBusy.asStateFlow()
     private val _malError = MutableStateFlow<String?>(null)
     val malError: StateFlow<String?> = _malError.asStateFlow()
+
+    private val _md = MutableStateFlow<String?>(null)
+    /** What the MangaDex import is doing right now, or null when idle. */
+    val mdProgress: StateFlow<String?> = _md.asStateFlow()
+    private val _mdError = MutableStateFlow<String?>(null)
+    val mdError: StateFlow<String?> = _mdError.asStateFlow()
+
+    fun importMangaDex(clientId: String, secret: String, user: String, password: String, withProgress: Boolean) = viewModelScope.launch {
+        if (!MangaDexLibrary.looksLikeClientId(clientId)) { _mdError.value = "Client IDs start with \"personal-client-\". Copy it from mangadex.org › Settings › API Clients."; return@launch }
+        c.prefs.mangaDexClientId = clientId; c.prefs.mangaDexSecret = secret; c.prefs.mangaDexUser = user
+        _mdError.value = null; _md.value = "Starting…"
+        val r = withContext(Dispatchers.IO) {
+            runCatching { MangaDexLibrary.fetch(clientId, secret, user, password, withProgress) { line -> _md.value = line } }
+        }
+        _md.value = null
+        r.onSuccess { result ->
+            if (result.drafts.isEmpty()) _mdError.value = "Your MangaDex library is empty."
+            else c.offerImport(result)
+        }.onFailure { e -> _mdError.value = e.message ?: "Couldn't reach MangaDex." }
+    }
 
     /** Fetches the public list and hands it to the Import screen's preview (which opens by itself). */
     fun importMal(username: String, kind: MediaKind) = viewModelScope.launch {
@@ -239,6 +260,8 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
                     if (malBusy) Text("Fetching your list…", style = MaterialTheme.typography.bodySmall)
                     malError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
+                Divider()
+                MangaDexImport(vm)
             }
 
             // Online sources
@@ -516,6 +539,52 @@ private fun sourceNote(src: MetaSource, needsKey: Boolean): String = when (src) 
     MetaSource.MYANIMELIST -> if (needsKey) "Comics and anime · needs your free Client ID below" else "Comics and anime · official API with your Client ID"
     MetaSource.TMDB -> if (needsKey) "Shows and movies · needs your free key below" else "Shows and movies"
     MetaSource.TVMAZE -> "Shows · no key needed"
+}
+
+/** Your MangaDex library: statuses, follows, ratings and optionally the last chapter read. */
+@Composable
+private fun MangaDexImport(vm: SettingsViewModel) {
+    val progress by vm.mdProgress.collectAsStateWithLifecycle()
+    val error by vm.mdError.collectAsStateWithLifecycle()
+    var clientId by remember { mutableStateOf(vm.c.prefs.mangaDexClientId) }
+    var secret by remember { mutableStateOf(vm.c.prefs.mangaDexSecret) }
+    var user by remember { mutableStateOf(vm.c.prefs.mangaDexUser) }
+    var password by remember { mutableStateOf("") }
+    var withChapters by remember { mutableStateOf(true) }
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("MangaDex library", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "Brings in everything you follow or have a reading status for on MangaDex, with your ratings. You need a free personal " +
+                "API client: on mangadex.org go to Settings › API Clients, create one, and once it's approved copy its Client ID and " +
+                "Secret here. Your password is only sent to MangaDex to sign in and is never saved.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(clientId, { clientId = it.trim() }, label = { Text("Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            secret, { secret = it.trim() }, label = { Text("Client secret") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        )
+        OutlinedTextField(user, { user = it.trim() }, label = { Text("MangaDex username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            password, { password = it }, label = { Text("MangaDex password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Include the last chapter you read", style = MaterialTheme.typography.bodyMedium)
+                Text("Slower: one lookup per title you've read chapters of.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = withChapters, onCheckedChange = { withChapters = it })
+        }
+        ToonButton(
+            onClick = { vm.importMangaDex(clientId, secret, user, password, withChapters); password = "" },
+            enabled = progress == null && clientId.isNotBlank() && secret.isNotBlank() && user.isNotBlank() && password.isNotEmpty(),
+            small = true,
+        ) { Text("Import my MangaDex library") }
+        progress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    }
 }
 
 /** A key / Client ID box with its own Save button and a line on where to get one. */

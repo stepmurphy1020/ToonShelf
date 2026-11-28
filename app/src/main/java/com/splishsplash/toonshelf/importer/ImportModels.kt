@@ -8,6 +8,7 @@ enum class ImportFormat(val label: String) {
     JSON("JSON / ToonShelf backup"),
     MAL_XML("MyAnimeList XML"),
     MAL_ACCOUNT("Your MyAnimeList account"),
+    MANGADEX_ACCOUNT("Your MangaDex library"),
     TABLE("Table (CSV / TSV / Markdown)"),
     PLAIN_TEXT("Plain text list"),
 }
