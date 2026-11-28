@@ -46,3 +46,9 @@ object TerminalFonts {
 object ScreentoneFonts {
     val titles: FontFamily = FontFamily(Font(R.font.dela_gothic_one, FontWeight.Normal))
 }
+
+/** Field Scanner: Rubik, a rounded sans (variable, cut down to Latin). SIL OFL 1.1. */
+object ScannerFonts {
+    private fun w(n: Int) = Font(R.font.rubik, weight = FontWeight(n), variationSettings = FontVariation.Settings(FontVariation.weight(n)))
+    val family: FontFamily = FontFamily(w(400), w(500), w(600), w(700))
+}

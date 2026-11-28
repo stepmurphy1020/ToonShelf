@@ -122,6 +122,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.splishsplash.toonshelf.data.formatScore
+import com.splishsplash.toonshelf.ui.components.entryNumber
+import com.splishsplash.toonshelf.ui.components.numbersEntries
+import com.splishsplash.toonshelf.ui.theme.ToonTheme
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.lazy.itemsIndexed
 
 @Composable
 fun LibraryScreen(
@@ -385,9 +392,9 @@ fun LibraryScreen(
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-            } else items(state.rows, key = { it.comic.id }) { row ->
+            } else itemsIndexed(state.rows, key = { _, r -> r.comic.id }) { i, row ->
                 ComicRow(row, showKind = section == Section.WATCH && filter.watchKinds.isEmpty(),
-                    onClick = { onOpen(row.comic.id) }, onPlusOne = { vm.plusOne(row.comic) })
+                    onClick = { onOpen(row.comic.id) }, onPlusOne = { vm.plusOne(row.comic) }, number = i + 1)
             }
         }
     }
@@ -422,16 +429,25 @@ fun ComicRow(
     onPlusOne: (() -> Unit)?,
     showKind: Boolean = false,
     onYourShelf: Boolean = false,
+    /** Position in the list, for themes that number their entries. */
+    number: Int? = null,
 ) {
     val c = row.comic
     val statusColor = LocalStatusColors.current.of(c.status)
     val style = LocalToonStyle.current
-    RowCard(c.status, onClick = onClick) { fill ->
+    // Green Screen lists like a directory listing.
+    if (style.theme == ToonTheme.GREEN_SCREEN) { TerminalRow(row, number, onClick, onPlusOne); return }
+    // Screentone tilts each row a little, like panels on a page.
+    val tilt = if (style.theme == ToonTheme.SCREENTONE) (if ((number ?: 0) % 2 == 0) 0.5f else -0.5f) else 0f
+    Box(Modifier.rotate(tilt)) { RowCard(c.status, onClick = onClick) { fill ->
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverImage(c.title, c.coverUri, width = 58.dp, initialsSize = 16)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    (if (number != null && numbersEntries(style.theme)) entryNumber(number) + "  " else "") + c.title,
+                    style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
                 row.matchedAlt?.let {
                     Text("aka $it", style = MaterialTheme.typography.bodySmall, color = fill.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -477,6 +493,31 @@ fun ComicRow(
                 }
             }
         }
+    } }
+}
+
+/** Green Screen's list row: one line of a directory listing, with a [+1] key. */
+@Composable
+private fun TerminalRow(row: LibraryRow, number: Int?, onClick: () -> Unit, onPlusOne: (() -> Unit)?) {
+    val c = row.comic
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).drawBehind {
+            drawLine(cs.onSurface.copy(alpha = 0.4f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx(),
+                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+        }.padding(vertical = 8.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("> " + (number?.let { it.toString().padStart(3, '0') + " " } ?: "") + c.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(c.status.labelFor(c.kind).uppercase(), c.progressLabel().uppercase(),
+                    if (com.splishsplash.toonshelf.online.ReleaseCheck.hasNew(c)) "NEW " + (c.releaseNote ?: "") else null).joinToString("  "),
+                style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1,
+            )
+        }
+        c.score?.let { Text(formatScore(it), style = MaterialTheme.typography.labelLarge) }
+        if (c.kind.hasProgress && onPlusOne != null) Text("[+1]", Modifier.clickable(onClick = onPlusOne).padding(4.dp), style = MaterialTheme.typography.labelLarge)
     }
 }
 

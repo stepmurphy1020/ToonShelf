@@ -40,7 +40,7 @@ class ThemeChoiceTest {
     }
 
     @Test fun greenScreenAndScreentoneAreOneLookEach() {
-        for (t in listOf(ToonTheme.GREEN_SCREEN, ToonTheme.SCREENTONE)) {
+        for (t in listOf(ToonTheme.GREEN_SCREEN, ToonTheme.SCREENTONE, ToonTheme.SCANNER)) {
             val c = ThemeChoice(t, matchSystem = true)
             assertEquals(t, c.effective(systemDark = true))
             assertEquals(t, c.effective(systemDark = false))

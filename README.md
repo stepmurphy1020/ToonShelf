@@ -56,7 +56,7 @@
   language, graded or raw, a value range). Groups hold binders and smart folders.
 - **Card scanner.** Point the camera at a card: its name, number or set code is read on the phone and looked up,
   so adding a stack is tap, tap, next. Point it at a PSA slab label and the cert is looked up with PSA.
-- **Six themes:** Pastel Light, Pastel Dark, Paper & Ink, Retro Arcade, Green Screen and Screentone, with your shelf as a list or as a grid of
+- **Seven themes:** Pastel Light, Pastel Dark, Paper & Ink, Retro Arcade, Green Screen, Screentone and Field Scanner, with your shelf as a list or as a grid of
   posters that carry status, score, progress and +1 on the cover.
 
 ## Install
@@ -105,7 +105,8 @@ ToonShelf is not affiliated with any of these sites. Covers and posters belong t
 Paper & Ink uses [Bricolage Grotesque](https://github.com/ateliertriay/bricolage); Retro Arcade uses
 [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) and [Silkscreen](https://github.com/googlefonts/silkscreen); Green Screen uses
 [VT323](https://github.com/phoikoi/VT323) and [Share Tech Mono](https://fonts.google.com/specimen/Share+Tech+Mono); Screentone uses
-[Dela Gothic One](https://github.com/syakuzen/DelaGothic) (all SIL Open Font License 1.1).
+[Dela Gothic One](https://github.com/syakuzen/DelaGothic); Field Scanner uses [Rubik](https://github.com/googlefonts/rubik)
+(all SIL Open Font License 1.1).
 
 ## Build it yourself
 

@@ -108,12 +108,35 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+import com.splishsplash.toonshelf.ui.components.ThemedPanel
+import com.splishsplash.toonshelf.ui.components.ThemedHeading
+import com.splishsplash.toonshelf.ui.components.ThemedBar
+import com.splishsplash.toonshelf.ui.components.ThemedPill
+import com.splishsplash.toonshelf.ui.components.ThemedBox
+import com.splishsplash.toonshelf.ui.components.ThemedText
+import com.splishsplash.toonshelf.ui.components.ThemedTabs
+import com.splishsplash.toonshelf.ui.components.ThemedAction
+import com.splishsplash.toonshelf.ui.components.ScoreStamp
+import com.splishsplash.toonshelf.ui.components.BlinkingCursor
+import com.splishsplash.toonshelf.ui.components.entryNumber
+import com.splishsplash.toonshelf.ui.theme.ToonTheme
+import com.splishsplash.toonshelf.online.ReleaseCheck
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.text.style.TextOverflow
 
 class DetailViewModel(private val c: AppContainer, val id: Long) : ViewModel() {
     /** null = still loading; Missing = deleted. */
     val comic: StateFlow<DetailState> = c.repository.observe(id)
         .map { if (it == null) DetailState.Missing else DetailState.Loaded(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailState.Loading)
+
+    /** The entry's number on your shelf and how far through its tab you are. */
+    val place: StateFlow<ShelfPlace?> = c.repository.comics.map { all ->
+        val me = all.firstOrNull { it.id == id } ?: return@map null
+        val tab = all.filter { it.kind.section == me.kind.section }.sortedWith(compareBy({ it.addedAt }, { it.id }))
+        ShelfPlace(tab.indexOfFirst { it.id == id } + 1, tab.count { it.status == ReadStatus.COMPLETED }, tab.size)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _finish = MutableStateFlow<Comic?>(null)
     val finish: StateFlow<Comic?> = _finish.asStateFlow()
@@ -151,6 +174,7 @@ sealed interface DetailState {
 fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit) {
     val state by vm.comic.collectAsStateWithLifecycle()
     val finish by vm.finish.collectAsStateWithLifecycle()
+    val place by vm.place.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(state) { if (state is DetailState.Missing) onBack() }
@@ -170,7 +194,7 @@ fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit
         },
     ) { pad ->
         val comic = (state as? DetailState.Loaded)?.comic ?: return@Scaffold
-        DetailBody(comic, vm, Modifier.padding(top = pad.calculateTopPadding()))
+        DetailBody(comic, place, vm, Modifier.padding(top = pad.calculateTopPadding()))
     }
 
     if (confirmDelete) {
@@ -189,178 +213,174 @@ fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit
     finish?.let { FinishSheet(it, onComplete = { vm.setStatus(ReadStatus.COMPLETED) }, onDismiss = vm::dismissFinish) }
 }
 
+/** Where an entry sits on your shelf: its number (in the order you added things) and the tab's completion. */
+data class ShelfPlace(val number: Int, val completed: Int, val total: Int)
+
+/**
+ * The entry page, laid out like an encyclopedia entry: cover and vitals up top, your review, tabs
+ * (Overview, Progress, Titles, Info), actions, and how far through your shelf you are. Each theme
+ * draws the pieces in its own style (see Themed.kt).
+ */
 @Composable
-private fun DetailBody(comic: Comic, vm: DetailViewModel, modifier: Modifier) {
+private fun DetailBody(comic: Comic, place: ShelfPlace?, vm: DetailViewModel, modifier: Modifier) {
     val context = LocalContext.current
     var statusMenu by remember { mutableStateOf(false) }
     var extrasDialog by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     val statusColor = LocalStatusColors.current.of(comic.status)
     val style = LocalToonStyle.current
+    val cs = MaterialTheme.colorScheme
+    val df = DateFormat.getDateInstance(DateFormat.MEDIUM)
+    val typeLabel = comic.type?.label ?: comic.kind.label
+    val latest = comic.latestRelease?.takeIf { it > (comic.chapter ?: 0.0) }
+    val max = (comic.totalChapters?.toDouble() ?: latest ?: comic.chapter)?.takeIf { it > 0 } ?: 1.0
+    val open: () -> Unit = {
+        comic.link?.takeIf { it.isNotBlank() }?.let { link ->
+            val uri = Uri.parse(if (link.contains("://")) link else "https://$link")
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                .onFailure { Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show() }
+        }
+    }
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        // 1. Cover (blurred glow in pastel; paper circle and type sticker in Paper & Ink).
-        DetailCover(comic.title, comic.coverUri, comic.type?.label ?: comic.kind.takeIf { it.isWatch }?.label)
-
-        Column(Modifier.padding(horizontal = 20.dp)) {
-            // 2. Score (a speech bubble in Paper & Ink).
-            val scoreText = if (comic.score == null) AnnotatedNotRated() else buildAnnotatedString {
-                withStyle(SpanStyle(color = style.scoreStar)) { append("★ ") }
-                append(formatScore(comic.score))
-                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)) { append(" / 10") }
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Cover and vitals.
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.weight(0.42f)) {
+                CoverImage(
+                    comic.title, comic.coverUri,
+                    Modifier.fillMaxWidth().hardShadow(RoundedCornerShape(style.thumbRadius), style.coverShadow, style.shadowColor),
+                    shape = RoundedCornerShape(style.thumbRadius), border = style.coverOutline, initialsSize = 30,
+                )
+                if (style.theme == ToonTheme.SCREENTONE && comic.score != null) ScoreStamp("${formatScore(comic.score)}!", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
             }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                SpeechBubble(fallback = {
+            Column(Modifier.weight(0.58f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    listOfNotNull(place?.let { entryNumber(it.number) }, typeLabel).joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        scoreText, style = MaterialTheme.typography.headlineMedium.merge(TabularNums),
-                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                        (if (style.theme == ToonTheme.GREEN_SCREEN) "> " else "") + comic.title,
+                        Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis,
                     )
-                }) {
-                    Text(scoreText, style = MaterialTheme.typography.headlineMedium.merge(TabularNums))
+                    if (style.theme == ToonTheme.GREEN_SCREEN) BlinkingCursor()
                 }
-            }
-            Spacer(Modifier.height(10.dp))
-
-            // 3. Title and alternates.
-            Text(comic.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            if (comic.altTitles.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Text("Also known as", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    comic.altTitles.forEach { alt ->
-                        AssistChip(
-                            onClick = {}, label = { Text(alt) }, shape = CircleShape, border = style.outline,
-                            colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        )
-                    }
-                }
-            }
-            if (comic.genres.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    comic.genres.forEach { g ->
-                        AssistChip(
-                            onClick = {}, label = { Text(g) }, shape = CircleShape, border = style.outline,
-                            colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-
-            // 4. Status and type, progress card.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    Surface(onClick = { statusMenu = true }, shape = CircleShape, color = Color.Transparent) { StatusBadge(comic.status, label = comic.status.labelFor(comic.kind)) }
-                    DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
-                        ReadStatus.entries.forEach { s ->
-                            DropdownMenuItem(text = { Text(s.labelFor(comic.kind)) }, onClick = { statusMenu = false; vm.setStatus(s) })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box {
+                        ThemedPill(comic.status.labelFor(comic.kind) + " ▾", statusColor, style.onStatus(comic.status)) { statusMenu = true }
+                        DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
+                            ReadStatus.entries.forEach { s ->
+                                DropdownMenuItem(text = { Text(s.labelFor(comic.kind)) }, onClick = { statusMenu = false; vm.setStatus(s) })
+                            }
                         }
                     }
+                    comic.genres.take(2).forEach { ThemedPill(it, cs.secondaryContainer, cs.onSecondaryContainer) }
                 }
-                (comic.type?.label ?: comic.kind.takeIf { it.isWatch }?.label)?.let { typeLabel ->
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, border = style.outline) {
-                        Text(typeLabel, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (comic.kind.hasProgress) ThemedBox(
+                        comic.kind.unitLong,
+                        (comic.chapter?.let(::formatNumber) ?: "–") + (comic.totalChapters?.let { " / $it" } ?: ""),
+                        Modifier.weight(1f),
+                    )
+                    ThemedBox("Score", comic.score?.let { formatScore(it) + " ★" } ?: "–", Modifier.weight(1f))
+                }
+                if (ReleaseCheck.hasNew(comic)) Text(
+                    "NEW " + (comic.releaseNote ?: ""),
+                    Modifier.background(cs.secondary, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = cs.onSecondary,
+                )
+            }
+        }
+
+        ThemedText("Review", comic.review.ifBlank { "No review yet. Tap the pencil to write one." }, muted = comic.review.isBlank())
+
+        ThemedTabs(listOf("Overview", "Progress", "Titles", "Info"), tab) { tab = it }
+        when (tab) {
+            0 -> {
+                if (comic.kind.hasProgress) ThemedPanel {
+                    ThemedHeading("Progress", comic.progressFraction()?.let { "${(it * 100).toInt()}%" } ?: "ongoing")
+                    ThemedBar("Read", ((comic.chapter ?: 0.0) / max).toFloat(), statusColor, comic.chapter?.let(::formatNumber) ?: "0")
+                    latest?.let { ThemedBar("Latest", (it / max).toFloat(), cs.tertiary, formatNumber(it)) }
+                    ThemedBar("Score", ((comic.score ?: 0.0) / 10).toFloat(), style.scoreStar, comic.score?.let(::formatScore) ?: "–")
+                    latest?.let { ThemedBar("Behind", ((it - (comic.chapter ?: 0.0)) / it).toFloat(), cs.error, formatNumber(it - (comic.chapter ?: 0.0))) }
+                }
+                ThemedPanel(tilt = 0.6f) {
+                    ThemedHeading("Key info")
+                    KeyLine("Status", comic.status.labelFor(comic.kind))
+                    KeyLine("Type", typeLabel)
+                    comic.totalChapters?.let { KeyLine("Total", "$it ${comic.kind.unit.lowercase()}") }
+                    KeyLine("Added", df.format(Date(comic.addedAt)))
+                    KeyLine("Updated", df.format(Date(comic.updatedAt)))
+                    comic.linkedSources().takeIf { it.isNotEmpty() }?.let { s -> KeyLine("Info from", s.joinToString(" · ") { it.label }) }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            // Movies have no episode counter: their status chip says whether they are watched.
-            if (comic.kind.hasProgress) ToonCard(color = style.progressCard ?: MaterialTheme.colorScheme.surface) {
-                Column(Modifier.padding(16.dp)) {
+            1 -> ThemedPanel {
+                ThemedHeading(comic.kind.unitLong + "s")
+                if (comic.kind.hasProgress) {
                     val ch = comic.chapter?.let(::formatNumber) ?: "–"
-                    Text(
-                        buildString {
-                            append("${comic.kind.unitLong} $ch")
-                            comic.totalChapters?.let { append(" of $it") }
-                        },
-                        style = MaterialTheme.typography.titleMedium.merge(TabularNums),
-                    )
-                    if (comic.extraChapters > 0) {
-                        Text(
-                            "${comic.kind.unit} $ch + ${comic.extraChapters} extra${if (comic.extraChapters == 1) "" else "s"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Text("${comic.kind.unitLong} $ch" + (comic.totalChapters?.let { " of $it" } ?: ""), style = MaterialTheme.typography.titleMedium.merge(TabularNums))
+                    if (comic.extraChapters > 0) Text("+ ${comic.extraChapters} extra${if (comic.extraChapters == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    comic.progressFraction()?.let { ThemedBar("Done", it, statusColor, "${(it * 100).toInt()}%") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemedAction("−1", main = false, key = 2, modifier = Modifier.weight(1f)) { vm.bump(-1) }
+                        ThemedAction("+1", main = true, key = 3, modifier = Modifier.weight(1f)) { vm.bump(+1) }
                     }
-                    comic.progressFraction()?.let {
-                        Spacer(Modifier.height(10.dp))
-                        ProgressTrack(it, statusColor, height = 6.dp)
+                    if (comic.kind == MediaKind.COMIC || comic.kind == MediaKind.ANIME) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemedAction("+ Extra", main = false, key = 4, modifier = Modifier.weight(1f)) { vm.addExtra() }
+                        ThemedAction("Set extras", main = false, key = 5, modifier = Modifier.weight(1f)) { extrasDialog = true }
                     }
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RoundCounterButton("−1", tonal = false) { vm.bump(-1) }
-                        RoundCounterButton("+1", tonal = true) { vm.bump(+1) }
-                        Spacer(Modifier.weight(1f))
-                        // "+ Extra" (side stories, OVAs, specials); long-press to set or reset the counter.
-                        if (comic.kind == MediaKind.COMIC || comic.kind == MediaKind.ANIME) Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            border = style.outline,
-                            modifier = Modifier.hardShadow(CircleShape, style.smallShadow, style.shadowColor).clip(CircleShape).combinedClickable(
-                                onClick = { vm.addExtra() },
-                                onLongClick = { extrasDialog = true },
-                            ),
-                        ) {
-                            Text(
-                                if (comic.extraChapters > 0) "+ Extra · ${comic.extraChapters}" else "+ Extra",
-                                Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
+                } else Text("Movies have no counter: set the status to Watched.", color = cs.onSurfaceVariant)
+            }
+            2 -> ThemedPanel {
+                ThemedHeading("Titles", "${comic.altTitles.size + 1}")
+                KeyLine("Title", comic.title)
+                comic.altTitles.forEach { KeyLine("Also", it) }
+                if (comic.genres.isNotEmpty()) {
+                    ThemedHeading("Genres")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        comic.genres.forEach { ThemedPill(it, cs.secondaryContainer, cs.onSecondaryContainer) }
                     }
                 }
             }
-
-            // 5. Continue reading.
-            comic.link?.takeIf { it.isNotBlank() }?.let { link ->
-                Spacer(Modifier.height(12.dp))
-                ToonButton(
-                    onClick = {
-                        val uri = Uri.parse(if (link.contains("://")) link else "https://$link")
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                            .onFailure { Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show() }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    kind = ButtonKind.ACCENT,
-                ) { Text(if (comic.kind.isWatch) "Continue watching" else "Continue reading", fontWeight = FontWeight.SemiBold) }
+            else -> ThemedPanel {
+                ThemedHeading("Info")
+                KeyLine("Added", df.format(Date(comic.addedAt)))
+                KeyLine("Updated", df.format(Date(comic.updatedAt)))
+                comic.linkedSources().forEach { s -> KeyLine(s.label, "linked") }
+                comic.link?.takeIf { it.isNotBlank() }?.let { KeyLine("Link", it) }
+                comic.releaseNote?.let { KeyLine("Latest", it) }
             }
+        }
 
-            // 6. Review and dates.
-            Spacer(Modifier.height(12.dp))
-            ToonCard {
-                Column(Modifier.padding(16.dp).fillMaxWidth()) {
-                    Text("My review", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        comic.review.ifBlank { "No review yet." },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (comic.review.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+        // Actions.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (comic.kind.hasProgress) ThemedAction("+1 ${comic.kind.unitLong}", main = true, key = 6, modifier = Modifier.weight(1f)) { vm.bump(+1) }
+            else ThemedAction("Mark watched", main = true, key = 6, modifier = Modifier.weight(1f)) { vm.setStatus(ReadStatus.COMPLETED) }
+            ThemedAction(if (comic.kind.isWatch) "Watch now" else "Read now", main = false, key = 7, modifier = Modifier.weight(1f), enabled = !comic.link.isNullOrBlank(), onClick = open)
+        }
+
+        place?.let { p ->
+            ThemedPanel {
+                ThemedHeading("Shelf progress", "${p.completed} of ${p.total} completed")
+                ThemedBar("Shelf", if (p.total > 0) p.completed.toFloat() / p.total else 0f, cs.primary, if (p.total > 0) "${p.completed * 100 / p.total}%" else "–")
             }
-            Spacer(Modifier.height(12.dp))
-            val sources = comic.linkedSources()
-            if (sources.isNotEmpty()) Text(
-                "Info from ${sources.joinToString(" · ") { it.label }}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                textAlign = TextAlign.Center,
-            )
-            val df = DateFormat.getDateInstance(DateFormat.MEDIUM)
-            Text(
-                "Added ${df.format(Date(comic.addedAt))} · Updated ${df.format(Date(comic.updatedAt))}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(24.dp))
         }
     }
 
     if (extrasDialog) ExtrasDialog(comic.extraChapters, onDismiss = { extrasDialog = false }) { vm.setExtras(it); extrasDialog = false }
+}
+
+/** One "label  value" line in a key-info panel. */
+@Composable
+private fun KeyLine(label: String, value: String) {
+    val terminal = LocalToonStyle.current.theme == ToonTheme.GREEN_SCREEN
+    Row {
+        Text(if (terminal) label.uppercase() else label, Modifier.width(82.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable

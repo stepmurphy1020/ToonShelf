@@ -170,6 +170,7 @@ fun CoverImage(
         ToonTheme.RETRO -> pastelFor(title).let { lerp(it, Color(0xFF22163D), 0.65f) to Color(0xFF3EF0FF) }
         ToonTheme.GREEN_SCREEN -> Color(0xFF0B2212) to Color(0xFF3DFF7A)
         ToonTheme.SCREENTONE -> Color(0xFFF0EEE6) to Color(0xFF111111)
+        ToonTheme.SCANNER -> pastelFor(title).let { lerp(it, Color.White, 0.3f) } to Color(0xFF1C2431)
     }
     Box(
         modifier

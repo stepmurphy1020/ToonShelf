@@ -128,6 +128,16 @@ import androidx.compose.ui.unit.sp
 import com.splishsplash.toonshelf.ui.components.Tag
 import com.splishsplash.toonshelf.collection.DeckList
 import com.splishsplash.toonshelf.ui.components.ProgressTrack
+import com.splishsplash.toonshelf.ui.components.ThemedPanel
+import com.splishsplash.toonshelf.ui.components.ThemedHeading
+import com.splishsplash.toonshelf.ui.components.ThemedBar
+import com.splishsplash.toonshelf.ui.components.ThemedPill
+import com.splishsplash.toonshelf.ui.components.ThemedBox
+import com.splishsplash.toonshelf.ui.components.ScoreStamp
+import com.splishsplash.toonshelf.ui.components.BlinkingCursor
+import com.splishsplash.toonshelf.ui.theme.ToonTheme
+import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
+import androidx.compose.foundation.layout.offset
 
 @Composable
 internal fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
@@ -418,14 +428,34 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CardImage(c, Modifier.width(230.dp), corner = 12) }
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(c.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text(
-                    listOfNotNull(c.setName ?: c.game.label, c.number?.let { "#$it" }).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                )
-                CardBadges(c)
+            // The card and its vitals, laid out like an encyclopedia entry.
+            val cs = MaterialTheme.colorScheme
+            val skin = LocalToonStyle.current.theme
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(0.42f)) {
+                    CardImage(c, Modifier.fillMaxWidth(), corner = 10)
+                    if (skin == ToonTheme.SCREENTONE && owned > 0) ScoreStamp("×$owned", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
+                }
+                Column(Modifier.weight(0.58f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        listOfNotNull(c.number?.let { n -> "No. " + (c.setTotal?.let { "$n/$it" } ?: n) }, c.setName ?: c.game.label).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
+                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text((if (skin == ToonTheme.GREEN_SCREEN) "> " else "") + c.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineSmall, maxLines = 4)
+                        if (skin == ToonTheme.GREEN_SCREEN) BlinkingCursor()
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ThemedPill(c.game.label, gameColor(c.game), Color(0xFF1A1A1A))
+                        c.rarity?.let { ThemedPill(it, cs.secondaryContainer, cs.onSecondaryContainer) }
+                        ThemedPill(finish.label + if (variants.size > 1) " ▾" else "", cs.tertiaryContainer, cs.onTertiaryContainer) { if (variants.size > 1) variantSheet = true }
+                        if (c.isGraded) ThemedPill("${c.grader?.label} ${c.grade}", cs.primary, cs.onPrimary)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ThemedBox("Owned", when { owned > 0 -> "×$owned"; c.wishlist -> "Wanted"; else -> "–" }, Modifier.weight(1f))
+                        ThemedBox("Market", (info?.priceFor(finish) ?: c.marketPrice)?.let(::formatMoney) ?: "–", Modifier.weight(1f))
+                    }
+                }
             }
 
             // Variant and copies.
@@ -454,7 +484,17 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
 
             // Prices: the databases' prices for this variant, then links to search the marketplaces.
             val tiles = MarketLinks.tiles(c, info?.info, finish)
-            SectionLabel("Prices")
+            val priced = tiles.filter { it.price != null }
+            if (priced.isNotEmpty()) ThemedPanel {
+                ThemedHeading("Prices", finish.label)
+                val top = priced.maxOf { it.price!! }.takeIf { it > 0 } ?: 1.0
+                val colors = listOf(cs.tertiary, cs.primary, cs.secondary, cs.error, cs.onSurfaceVariant)
+                priced.forEachIndexed { i, m ->
+                    ThemedBar(m.market, (m.price!! / top).toFloat(), colors[i % colors.size],
+                        if (m.currency == "$") formatMoney(m.price) else m.currency + String.format(java.util.Locale.US, "%,.2f", m.price))
+                }
+            }
+            SectionLabel("Marketplaces")
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(tiles) { m -> MarketTile(m) { m.url?.let { u -> runCatching { uri.openUri(u) } } } }
             }
@@ -619,11 +659,9 @@ private fun finishMark(f: CardFinish): String = when (f) {
     CardFinish.OTHER -> "•"
 }
 
+/** Section headings take the theme's heading style ("> PRICES", arcade capitals, a speech bubble…). */
 @Composable
-private fun SectionLabel(text: String) = Text(
-    text.uppercase(), style = MaterialTheme.typography.labelLarge, letterSpacing = 1.2.sp,
-    color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold,
-)
+private fun SectionLabel(text: String) = ThemedHeading(text)
 
 /** One marketplace: its name and price (or "Search"), opening its page. */
 @Composable

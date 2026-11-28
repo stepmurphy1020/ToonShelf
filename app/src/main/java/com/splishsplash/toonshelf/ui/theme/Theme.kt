@@ -214,8 +214,31 @@ private val ScreentoneScheme = lightColorScheme(
     inverseSurface = Color(0xFF111111), inverseOnSurface = Color(0xFFFAF8F2), scrim = Color(0x66111111),
 )
 
+private val ScannerStatus = StatusColors(
+    reading = Color(0xFF17C8C2), completed = Color(0xFF34C759), onHold = Color(0xFFF4B400),
+    dropped = Color(0xFFE2283A), planToRead = Color(0xFF7C6CF0),
+)
+
+/** Field Scanner: a glossy red research gadget with cream trim, white panels and a teal scan light. */
+private val ScannerScheme = lightColorScheme(
+    background = Color(0xFFC41E2D), onBackground = Color(0xFFFFFFFF),
+    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF1C2431),
+    surfaceVariant = Color(0xFFE9EDF1), onSurfaceVariant = Color(0xFF4E5A6B),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF4F6F8), surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFF4F6F8), surfaceContainerHighest = Color(0xFFE9EDF1), surfaceBright = Color(0xFFFFFFFF), surfaceDim = Color(0xFFE9EDF1),
+    primary = Color(0xFFE2283A), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF17C8C2), onPrimaryContainer = Color(0xFF05302F),
+    secondary = Color(0xFF7C6CF0), onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFF1E6D6), onSecondaryContainer = Color(0xFF1C2431),
+    tertiary = Color(0xFF17C8C2), onTertiary = Color(0xFF05302F),
+    tertiaryContainer = Color(0xFFD9F7F5), onTertiaryContainer = Color(0xFF05302F),
+    outline = Color(0xFFC7D0D9), outlineVariant = Color(0xFFDDE3E9),
+    error = Color(0xFFB00020), onError = Color(0xFFFFFFFF), errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
+    inverseSurface = Color(0xFF1C2431), inverseOnSurface = Color(0xFFF4F6F8), scrim = Color(0x991C2431),
+)
+
 /** What's drawn over the whole screen in a theme. */
-enum class ScreenOverlay { NONE, SCANLINES, CRT, HALFTONE }
+enum class ScreenOverlay { NONE, SCANLINES, CRT, HALFTONE, GLOSS }
 
 private val RetroStatus = StatusColors(
     reading = Color(0xFF3EF0FF), completed = Color(0xFF7CFF8A), onHold = Color(0xFFFFE14D),
@@ -341,6 +364,7 @@ object ToonThemes {
         ToonTheme.RETRO -> RetroScheme
         ToonTheme.GREEN_SCREEN -> GreenScheme
         ToonTheme.SCREENTONE -> ScreentoneScheme
+        ToonTheme.SCANNER -> ScannerScheme
     }
 
     fun style(t: ToonTheme): ToonStyle = when (t) {
@@ -463,6 +487,31 @@ object ToonThemes {
             headingFont = ScreentoneFonts.titles,
             labelFont = null,
             overlay = ScreenOverlay.HALFTONE,
+        )
+        ToonTheme.SCANNER -> ToonStyle(
+            theme = t, isDark = false,
+            outline = BorderStroke(1.dp, Color(0xFFC7D0D9)),
+            fineOutline = BorderStroke(1.dp, Color(0xFFC7D0D9)),
+            coverOutline = BorderStroke(3.dp, Color(0xFFFFFFFF)),
+            hardShadow = 2.dp, smallShadow = 2.dp, coverShadow = 3.dp, cardElevation = 0.dp,
+            fontFamily = null,
+            coverGlow = false, speechBubbles = false, rowFillByStatus = false,
+            mainAction = MainActionStyle.BOTTOM_BAR,
+            cardRadius = 12.dp, thumbRadius = 8.dp,
+            ink = Color(0xFF1C2431),
+            status = ScannerStatus,
+            scorePillContainer = Color(0xFFF4B400),
+            scorePillText = Color(0xFF2A1E00),
+            scoreStar = Color(0xFFF4B400),
+            onStatus = { Color(0xFF1C2431) },
+            rowFills = emptyMap(),
+            shadow = Color(0x33000000),
+            onAccent = Color.White,
+            buttonRadius = 14.dp,
+            headingFont = ScannerFonts.family,
+            labelFont = ScannerFonts.family,
+            headingShadow = Shadow(Color(0x40000000), Offset(0f, 2f), 0f),
+            overlay = ScreenOverlay.GLOSS,
         )
     }
 }
@@ -599,6 +648,10 @@ fun ToonShelfTheme(theme: ToonTheme, content: @Composable () -> Unit) {
                                 center = Offset(size.width / 2, size.height / 2), radius = maxOf(size.width, size.height) * 0.72f,
                             ))
                         }
+                        // A glossy highlight along the top of the red casing.
+                        ScreenOverlay.GLOSS -> drawRect(
+                            Brush.verticalGradient(0f to Color(0x2EFFFFFF), 0.06f to Color(0x0AFFFFFF), 0.12f to Color.Transparent),
+                        )
                         ScreenOverlay.NONE -> Unit
                     }
                 }

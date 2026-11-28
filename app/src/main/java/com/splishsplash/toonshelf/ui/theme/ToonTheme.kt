@@ -8,7 +8,8 @@ enum class ToonTheme(val label: String) {
     PAPER("Paper & Ink"),
     RETRO("Retro Arcade"),
     GREEN_SCREEN("Green Screen"),
-    SCREENTONE("Screentone");
+    SCREENTONE("Screentone"),
+    SCANNER("Field Scanner");
 
     companion object {
         fun fromName(name: String?): ToonTheme = entries.firstOrNull { it.name == name } ?: PASTEL_LIGHT
