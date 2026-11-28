@@ -67,14 +67,13 @@ object DexImport {
     data class FolderPlan(val tiles: List<Tile>, val decks: List<Pair<String, List<Tile>>>)
 
     /**
-     * Dex decks become deck lists (your copies stay where they are). Other folders become binders:
-     * your cards go in by their per-copy id, and cards a folder lists that aren't in your collection
-     * come in as wanted cards in that binder. Without shared ids, cards are matched by card instead
-     * and nothing is added as wanted.
+     * Every Dex folder (decks too) becomes a binder of the same name: your cards go in by their
+     * per-copy id, and cards the folder lists that aren't in your collection come in as wanted cards
+     * in that binder. Without shared ids, cards are matched by card instead and nothing is added as wanted.
      */
     fun planFolders(collection: List<Tile>, folders: List<Triple<String, String?, List<Tile>>>): FolderPlan {
-        val decks = folders.filter { it.second == "deck" }.map { it.first to it.third.distinctBy { t -> t.entryId } }
-        val others = folders.filter { it.second != "deck" }
+        val decks = emptyList<Pair<String, List<Tile>>>()
+        val others = folders
         val placed = assignFolders(collection, others.map { it.first to it.third })
         val ids = collection.map { it.entryId }.toSet()
         val wanted = others.flatMap { (name, _, tiles) ->

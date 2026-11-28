@@ -85,10 +85,11 @@ class DexImportTest {
         // Owned card goes in the binder; the card the binder lists but you don't own comes in wanted.
         assertEquals("Favourites", plan.tiles.single { it.entryId == "u1" }.folder)
         assertTrue(plan.tiles.single { it.entryId == "w9" }.wanted)
-        // A deck doesn't move your cards; it becomes a deck list counting copies.
-        assertNull(plan.tiles.single { it.entryId == "u2" }.folder)
-        val cards = DexImport.deckCards(plan.decks.single().second, emptyMap(), mapOf("xy2-109" to ("M Kangaskhan EX" to "Flashfire")))
-        assertEquals(2, cards.single { it.name == "M Kangaskhan EX" }.count)
+        // A Dex deck becomes a binder too: your copy moves in, the cards you're missing come in wanted.
+        assertEquals("Kangaskhan", plan.tiles.single { it.entryId == "u2" }.folder)
+        assertTrue(plan.decks.isEmpty())
+        val missing = plan.tiles.filter { it.folder == "Kangaskhan" && it.wanted }
+        assertEquals(listOf("xy2-109", "xy2-109"), missing.map { it.cardId })
         val drafts = DexImport.drafts(DexImport.group(plan.tiles), emptyMap(), emptyMap(), "Dex", 0L)
         assertTrue(drafts.single { it.card.number == "36" }.card.wishlist)
     }

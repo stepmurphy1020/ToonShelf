@@ -173,6 +173,30 @@ class CardRepository(
         return id
     }
 
+    /**
+     * Moves cards imported from Dex earlier into the binder named after their Dex folder (made if
+     * needed). [moves] are Dex card id to folder name; a card is found by its database id or the
+     * "From Dex (id)" note. Returns how many cards moved.
+     */
+    suspend fun moveDexCards(moves: List<Pair<String, String>>): Int {
+        if (moves.isEmpty()) return 0
+        val binders = dao.getBinders().filter { it.kind == BinderKind.BINDER }.associateBy { it.name.lowercase() }.toMutableMap()
+        val moved = HashSet<Long>()
+        for ((cardId, folder) in moves) {
+            val target = binders[folder.lowercase()] ?: run {
+                val id = dao.insertBinder(Binder(name = folder.trim(), sortOrder = (binders.values.maxOfOrNull { it.sortOrder } ?: 0) + 1, createdAt = System.currentTimeMillis()))
+                Binder(id = id, name = folder.trim()).also { binders[folder.lowercase()] = it }
+            }
+            val card = dao.getAll().firstOrNull { c ->
+                !c.wishlist && c.id !in moved && c.binderId != target.id && (c.sourceId == cardId || c.notes.contains("From Dex ($cardId)"))
+            } ?: continue
+            dao.update(card.copy(binderId = target.id, slot = null))
+            moved += card.id
+        }
+        if (moved.isNotEmpty()) onChanged()
+        return moved.size
+    }
+
     /** Saves where cards sit in their binder's pages. */
     suspend fun saveSlots(cards: List<Card>) {
         if (cards.isEmpty()) return

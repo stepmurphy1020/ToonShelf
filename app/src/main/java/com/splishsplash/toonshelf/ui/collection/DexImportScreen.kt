@@ -71,6 +71,8 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
         data class Preview(
             val name: String, val drafts: List<CardDraft>, val copies: Int, val matched: Int, val skipped: Int, val entryIds: List<String>,
             val decks: List<Pair<String, List<com.splishsplash.toonshelf.collection.DeckCard>>> = emptyList(),
+            /** Cards imported on an earlier run that now belong in a folder's binder: Dex card id to folder. */
+            val moves: List<Pair<String, String>> = emptyList(),
         ) : Phase
         data class Problem(val message: String) : Phase
     }
@@ -204,6 +206,8 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
             if (left.isEmpty()) null else e.copy(quantity = left.size, entryIds = left)
         }
         val skipped = all.sumOf { it.quantity } - fresh.sumOf { it.quantity }
+        // Already imported, but in a folder this time: move those cards into the folder's binder.
+        val moves = all.filter { e -> e.folder != null && !e.wanted && e.entryIds.any { it in seen } }.map { it.cardId to it.folder!! }
         val ids = (fresh.filter { !it.japanese }.map { it.cardId } + deckTiles.map { it.cardId }.filter { !it.startsWith("jpn_") }).distinct()
         val total = ids.size + 1
         _phase.value = Phase.Resolving(0, total)
@@ -228,12 +232,14 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
             name, drafts, copies = fresh.sumOf { it.quantity }, matched = fresh.count { it.cardId in found },
             skipped = skipped, entryIds = fresh.flatMap { it.entryIds },
             decks = plan.decks.map { (deckName, ts) -> deckName to DexImport.deckCards(ts, found, titles) },
+            moves = moves,
         )
     }
 
     fun import(onDone: (String) -> Unit) = viewModelScope.launch {
         val p = _phase.value as? Phase.Preview ?: return@launch
         val n = c.cards.importDrafts(p.drafts)
+        val moved = c.cards.moveDexCards(p.moves)
         // Dex decks become deck lists; reading again replaces the list.
         val existing = c.cards.getBinders()
         for ((deckName, list) in p.decks) {
@@ -245,7 +251,8 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
         prefs.edit().putStringSet(seenKey(p.name), prefs.getStringSet(seenKey(p.name), emptySet())!! + p.entryIds).apply()
         val binders = p.drafts.mapNotNull { it.binderName }.distinct()
         val deckNote = if (p.decks.isEmpty()) "" else " and ${p.decks.size} deck${if (p.decks.size == 1) "" else "s"}"
-        onDone("Imported ${p.copies} cards from Dex into ${if (binders.size == 1) "the \"${binders.single()}\" binder" else "${binders.size} binders"}$deckNote. Prices fill in shortly.")
+        val moveNote = if (moved > 0) " Moved $moved earlier cards into their folder's binder." else ""
+        onDone("Imported ${p.copies} cards from Dex into ${if (binders.size == 1) "the \"${binders.single()}\" binder" else "${binders.size} binders"}$deckNote.$moveNote Prices fill in shortly.")
     }
 }
 
@@ -336,7 +343,7 @@ private fun ReadingStep(vm: DexImportViewModel, p: DexImportViewModel.Phase.Read
 private fun PreviewStep(p: DexImportViewModel.Phase.Preview, onImport: () -> Unit, onBack: () -> Unit) {
     ToonCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (p.copies == 0 && p.decks.isEmpty()) "Nothing new" else "${p.copies} cards found", style = MaterialTheme.typography.titleMedium)
+            Text(if (p.copies == 0 && p.decks.isEmpty() && p.moves.isEmpty()) "Nothing new" else "${p.copies} cards found", style = MaterialTheme.typography.titleMedium)
             Text(
                 buildString {
                     append("${p.drafts.size} different · ${p.matched} found in the Pokémon database")
@@ -346,11 +353,12 @@ private fun PreviewStep(p: DexImportViewModel.Phase.Preview, onImport: () -> Uni
                     val wanted = p.drafts.filter { it.card.wishlist }.sumOf { it.card.quantity }
                     if (wanted > 0) append(" · $wanted cards your Dex folders list that you don't own yet come in as wanted (greyed out in their binder)")
                     p.decks.forEach { (n, list) -> append(" · deck \"$n\" with ${list.sumOf { it.count }} cards") }
+                    if (p.moves.isNotEmpty()) append(" · ${p.moves.size} cards you imported before move into their folder's binder")
                 },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ToonButton(onClick = onImport, enabled = p.drafts.isNotEmpty() || p.decks.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Import") }
+                ToonButton(onClick = onImport, enabled = p.drafts.isNotEmpty() || p.decks.isNotEmpty() || p.moves.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Import") }
             }
             androidx.compose.material3.TextButton(onClick = onBack) { Text("Start over") }
         }

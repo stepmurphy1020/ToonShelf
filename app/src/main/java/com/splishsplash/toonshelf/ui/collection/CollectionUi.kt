@@ -308,7 +308,7 @@ fun CardRow(card: Card, onClick: () -> Unit, trailing: @Composable () -> Unit = 
 // ============================================================================ the tab
 
 enum class CollectionView(val label: String) {
-    OVERVIEW("Overview"), BINDERS("Binders"), CARDS("All cards"), SETS("Sets"), RARITIES("Rarities"), MOVERS("Price moves"), TRADE("Trade"), WISHLIST("Wishlist")
+    OVERVIEW("Overview"), BINDERS("Folders"), CARDS("All cards"), SETS("Sets"), RARITIES("Rarities"), MOVERS("Price moves"), TRADE("Trade"), WISHLIST("Wishlist")
 }
 
 /**
@@ -398,7 +398,7 @@ fun CollectionPane(
                 item(key = "actions") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (!st.readOnly) item { QuickAction(ShelfIcons.Scan, "Scan", onScan) }
-                        item { QuickAction(ShelfIcons.Binder, "Binders") { open(CollectionView.BINDERS) } }
+                        item { QuickAction(ShelfIcons.Binder, "Folders") { open(CollectionView.BINDERS) } }
                         item { QuickAction(ShelfIcons.Trade, "Trade") { open(CollectionView.TRADE) } }
                         if (!st.readOnly) item { QuickAction(ShelfIcons.Trend, "Price moves") { open(CollectionView.MOVERS) } }
                         item { QuickAction(ShelfIcons.Heart, "Wishlist") { open(CollectionView.WISHLIST) } }
@@ -426,7 +426,7 @@ fun CollectionPane(
                     }
                 }
                 item(key = "binderShelf") {
-                    Shelf(ShelfIcons.Binder, "Binders", onViewAll = { open(CollectionView.BINDERS) }) {
+                    Shelf(ShelfIcons.Binder, "Folders", onViewAll = { open(CollectionView.BINDERS) }) {
                         items(st.binderTiles, key = { "b" + (it.binder?.id ?: -1) }) { t -> BinderTile(t, Modifier.width(176.dp)) { onOpenBinder(t.binder?.id) } }
                         if (!st.readOnly) item(key = "newBinderTile") {
                             ToonButton(onClick = { newBinder = true }, kind = ButtonKind.OUTLINED, modifier = Modifier.width(150.dp).height(96.dp)) { Text("+ New") }
@@ -467,7 +467,7 @@ fun CollectionPane(
                     }
                 }
                 if (!st.readOnly) item(key = "newBinder") {
-                    ToonButton(onClick = { newBinder = true }, kind = ButtonKind.OUTLINED, modifier = Modifier.fillMaxWidth()) { Text("+ New binder, smart folder or group") }
+                    ToonButton(onClick = { newBinder = true }, kind = ButtonKind.OUTLINED, modifier = Modifier.fillMaxWidth()) { Text("+ New folder: binder, deck, Pokédex, smart or group") }
                 }
             }
             CollectionView.CARDS -> {
