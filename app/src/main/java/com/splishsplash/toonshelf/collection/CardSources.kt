@@ -22,6 +22,8 @@ data class CardResult(
     /** Finishes this printing comes in, with a market price when known. */
     val prices: Map<CardFinish, Double?>,
     val year: String? = null,
+    /** Extra details and marketplace prices, for the card's page. */
+    val info: CardInfo? = null,
 ) {
     val finishes: List<CardFinish> get() = prices.keys.toList().ifEmpty { listOf(CardFinish.NORMAL) }
     fun priceFor(f: CardFinish): Double? = prices[f] ?: prices.values.firstOrNull { it != null }.takeIf { prices.size == 1 }
@@ -79,6 +81,7 @@ class ScryfallCards : CardSource {
                 setName = c.str("set_name"), setCode = c.str("set")?.uppercase(), number = c.str("collector_number"),
                 rarity = c.str("rarity")?.replaceFirstChar { it.uppercase() }, setTotal = null,
                 imageUrl = image, prices = byFinish, year = c.str("released_at")?.take(4),
+                info = CardInfoParser.magic(c),
             )
         }
 
@@ -144,6 +147,7 @@ class PokemonCards : CardSource {
                 rarity = c.str("rarity"), setTotal = set.optInt("printedTotal").takeIf { it > 0 },
                 imageUrl = c.optJSONObject("images")?.let { it.str("large") ?: it.str("small") },
                 prices = byFinish, year = set.str("releaseDate")?.take(4),
+                info = CardInfoParser.pokemon(c),
             )
         }
     }
@@ -180,8 +184,9 @@ class YgoCards : CardSource {
             val image = c.optJSONArray("card_images").objects().firstOrNull()?.str("image_url")
             val fallback = c.optJSONArray("card_prices").objects().firstOrNull()?.dbl("tcgplayer_price")
             val sets = c.optJSONArray("card_sets").objects()
+            val info = CardInfoParser.yugioh(c)
             if (sets.isEmpty()) listOf(
-                CardResult(CardGame.YUGIOH, "$id||", name, null, null, null, null, null, image, mapOf(CardFinish.NORMAL to fallback))
+                CardResult(CardGame.YUGIOH, "$id||", name, null, null, null, null, null, image, mapOf(CardFinish.NORMAL to fallback), info = info)
             ) else sets.map { s ->
                 val code = s.str("set_code")
                 val rarity = s.str("set_rarity")
@@ -190,6 +195,7 @@ class YgoCards : CardSource {
                     setName = s.str("set_name"), setCode = code?.substringBefore('-'), number = code,
                     rarity = rarity, setTotal = null, imageUrl = image,
                     prices = mapOf(CardFinish.NORMAL to (s.dbl("set_price") ?: fallback)),
+                    info = info,
                 )
             }
         }
@@ -245,6 +251,7 @@ class OnePieceCards(private val catalog: OnePieceCatalog) : CardSource {
                     rarity = c.str("rarity"), setTotal = perSet[c.str("set_id")],
                     imageUrl = c.str("card_image"),
                     prices = mapOf(finish to (c.dbl("market_price") ?: c.dbl("inventory_price"))),
+                    info = CardInfoParser.onePiece(c),
                 )
             }
         }

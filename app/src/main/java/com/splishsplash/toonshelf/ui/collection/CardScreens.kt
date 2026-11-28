@@ -121,6 +121,11 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.aspectRatio
 import kotlinx.coroutines.flow.map
+import com.splishsplash.toonshelf.collection.MarketLinks
+import com.splishsplash.toonshelf.collection.MarketPrice
+import com.splishsplash.toonshelf.collection.Trades
+import androidx.compose.ui.unit.sp
+import com.splishsplash.toonshelf.ui.components.Tag
 
 @Composable
 internal fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
@@ -363,15 +368,27 @@ private fun BinderPages(binder: Binder, cards: List<Card>, readOnly: Boolean, vm
 
 // ============================================================================ card detail
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onDelete: (Card) -> Unit) {
     val st by vm.state.collectAsStateWithLifecycle()
     val card = st.cards.firstOrNull { it.id == cardId }
     var confirm by remember { mutableStateOf(false) }
+    var variantSheet by remember { mutableStateOf(false) }
+    var binderMenu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    // The database's full entry (variants, marketplace prices, details), and which friends own it.
+    var info by remember(cardId) { mutableStateOf<CardResult?>(null) }
+    var friendsWith by remember(cardId) { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(card?.sourceId) { card?.let { info = vm.details(it) } }
+    LaunchedEffect(card?.id) { card?.let { friendsWith = vm.friendsOwning(it) } }
+    var shownFinish by remember(cardId) { mutableStateOf<CardFinish?>(null) }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackBar(card?.name ?: "", onBack) {
+            BackBar("", onBack) {
                 if (!st.readOnly && card != null) {
                     IconButton(onClick = { onEdit(card.id) }) { Icon(Icons.Default.Edit, "Edit") }
                     IconButton(onClick = { confirm = true }) { Icon(Icons.Default.Delete, "Delete") }
@@ -380,18 +397,64 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
         },
     ) { pad ->
         val c = card ?: return@Scaffold
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CardImage(c, Modifier.width(240.dp), corner = 12) }
-            Text(c.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        val finish = shownFinish ?: c.finish
+        val variants = (info?.finishes.orEmpty() + c.finish).distinct()
+        fun ownedIn(f: CardFinish) = st.cards.filter { !it.wishlist && !it.isGraded && it.finish == f && Trades.key(it) == Trades.key(c) }.sumOf { it.quantity } +
+            (if (c.isGraded && !c.wishlist && f == c.finish) c.quantity else 0)
+        val owned = ownedIn(finish)
+        Column(
+            Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CardImage(c, Modifier.width(230.dp), corner = 12) }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(c.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(
+                    listOfNotNull(c.setName ?: c.game.label, c.number?.let { "#$it" }).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                )
+                CardBadges(c)
+            }
+
+            // Variant and copies.
+            ToonCard(onClick = { if (variants.size > 1) variantSheet = true }) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(finishMark(finish), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Variant", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(finish.label, style = MaterialTheme.typography.titleMedium)
+                    }
+                    if (variants.size > 1) Text("${variants.size} variants ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            if (!st.readOnly) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                ToonButton(onClick = {
+                    scope.launch { if (!vm.changeCopies(c, finish, -1, info)) confirm = true }
+                }, kind = ButtonKind.OUTLINED, enabled = owned > 0, modifier = Modifier.width(64.dp)) { Text("−") }
+                ToonCard(Modifier.weight(1f)) {
+                    Text(
+                        when { owned > 0 -> "$owned owned"; c.wishlist && finish == c.finish -> "Wanted"; else -> "Not owned" },
+                        Modifier.fillMaxWidth().padding(vertical = 13.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                ToonButton(onClick = { scope.launch { vm.changeCopies(c, finish, +1, info) } }, modifier = Modifier.width(64.dp)) { Text("+") }
+            }
+
+            // Prices: the databases' prices for this variant, then links to search the marketplaces.
+            val tiles = MarketLinks.tiles(c, info?.info, finish)
+            SectionLabel("Prices")
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(tiles) { m -> MarketTile(m) { m.url?.let { u -> runCatching { uri.openUri(u) } } } }
+            }
             Text(
-                listOfNotNull(c.game.label, c.setLine.ifBlank { null }, c.rarity).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                "Market estimates from the card databases. Tiles without a price open a search; eBay shows sold listings.",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CardBadges(c) }
+
+            // Your value.
             ToonCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (c.wishlist) "On the wishlist" else "Value", style = MaterialTheme.typography.titleSmall)
+                    Text(if (c.wishlist) "On the wishlist" else "Your copy", style = MaterialTheme.typography.titleSmall)
                     if (c.wishlist && !st.readOnly) ToonButton(onClick = { vm.gotIt(c) }, small = true, modifier = Modifier.fillMaxWidth()) {
                         Text("I got it: add it to my collection")
                     }
@@ -418,12 +481,60 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
                 }
             }
             if (!st.readOnly) PricePanel(vm, c)
-            ToonCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    @Composable fun line(label: String, value: String?) = value?.takeIf { it.isNotBlank() }?.let {
-                        Row { Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(it) }
+
+            // Folders: its binder, and the smart folders it shows up in.
+            SectionLabel("Folders")
+            val binder = st.binders.firstOrNull { it.id == c.binderId && it.kind == BinderKind.BINDER }
+            val smart = st.binders.filter { it.kind == BinderKind.SMART && SmartRule.decode(it.rule).matches(c) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                binder?.let { Tag(it.name, BinderColors[it.color.mod(BinderColors.size)].copy(alpha = 0.3f)) }
+                smart.forEach { Tag("${it.name} (smart)", MaterialTheme.colorScheme.surfaceVariant) }
+                if (binder == null && smart.isEmpty()) Text("Not in any folder yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!st.readOnly) Box {
+                ToonButton(onClick = { binderMenu = true }, kind = ButtonKind.OUTLINED, small = true) { Text(if (binder == null) "+ Add to a binder" else "Move to another binder") }
+                DropdownMenu(expanded = binderMenu, onDismissRequest = { binderMenu = false }) {
+                    if (binder != null) DropdownMenuItem(text = { Text("Take it out of ${binder.name}") }, onClick = { binderMenu = false; vm.moveToBinder(c, null) })
+                    st.binders.filter { it.kind == BinderKind.BINDER && it.id != c.binderId }.forEach { b ->
+                        DropdownMenuItem(text = { Text(b.name) }, onClick = { binderMenu = false; vm.moveToBinder(c, b.id) })
                     }
-                    line("Binder", st.binders.firstOrNull { it.id == c.binderId }?.name ?: if (!c.wishlist) "Not in a binder" else null)
+                }
+            }
+
+            // Friends who have it.
+            if (!st.readOnly) {
+                SectionLabel("Friends")
+                Text(
+                    when {
+                        friendsWith == null -> "Checking your friends' shelves…"
+                        friendsWith!!.isEmpty() -> "A rare find: none of your friends own this card."
+                        else -> "Owned by " + friendsWith!!.joinToString(", ")
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // Notes.
+            SectionLabel("Notes")
+            Text(c.notes.ifBlank { "No notes." }, color = if (c.notes.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            if (!st.readOnly) TextButton(onClick = { onEdit(c.id) }, contentPadding = PaddingValues(0.dp)) { Text(if (c.notes.isBlank()) "+ Add a note" else "Edit note") }
+
+            // Details: the database's, then yours.
+            SectionLabel("Details")
+            ToonCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    @Composable fun line(label: String, value: String?) = value?.takeIf { it.isNotBlank() }?.let {
+                        Row {
+                            Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(it, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    line("Game", c.game.label)
+                    line("Set", c.setName)
+                    info?.info?.details?.forEach { (k, v) -> line(k, v) } ?: run {
+                        line("Number", c.number)
+                        line("Rarity", c.rarity)
+                    }
                     line("Finish", c.finish.label)
                     line("Condition", c.condition?.label)
                     line("Language", c.language)
@@ -432,8 +543,34 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
                     line("Player / character", c.subject)
                     line("Team", c.team)
                     line("Year", c.year)
-                    if (c.notes.isNotBlank()) Text(c.notes, style = MaterialTheme.typography.bodyMedium)
+                    if (info == null && c.sourceId != null) Text(
+                        "More details load when you're online.",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+            }
+        }
+
+        if (variantSheet) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { variantSheet = false }) {
+            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Variants", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                variants.forEach { f ->
+                    ToonCard(onClick = { shownFinish = f; variantSheet = false }) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(finishMark(f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(f.label, style = MaterialTheme.typography.titleMedium)
+                                val n = ownedIn(f)
+                                Text(if (n > 0) "$n owned" else "Not owned", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            info?.priceFor(f)?.let { Text(formatMoney(it), style = MaterialTheme.typography.titleSmall.merge(TabularNums)) }
+                        }
+                    }
+                }
+                Text(
+                    "Pick a variant to see its prices and how many you own. + and − add or remove copies of the variant shown.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -444,6 +581,38 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
         confirmButton = { ToonButton(onClick = { confirm = false; onDelete(card) }, small = true) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
     )
+}
+
+/** "N", "H", "R★"… the short mark shown next to a variant. */
+private fun finishMark(f: CardFinish): String = when (f) {
+    CardFinish.NORMAL -> "N"
+    CardFinish.HOLO -> "H"
+    CardFinish.REVERSE_HOLO -> "R★"
+    CardFinish.FIRST_EDITION -> "1st"
+    CardFinish.FOIL -> "F"
+    CardFinish.ETCHED -> "E"
+    CardFinish.PARALLEL -> "P"
+    CardFinish.OTHER -> "•"
+}
+
+@Composable
+private fun SectionLabel(text: String) = Text(
+    text.uppercase(), style = MaterialTheme.typography.labelLarge, letterSpacing = 1.2.sp,
+    color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold,
+)
+
+/** One marketplace: its name and price (or "Search"), opening its page. */
+@Composable
+private fun MarketTile(m: MarketPrice, onClick: () -> Unit) {
+    ToonCard(Modifier.width(140.dp), onClick = onClick) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(m.market, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(
+                m.price?.let { p -> if (m.currency == "$") formatMoney(p) else m.currency + String.format(java.util.Locale.US, "%,.2f", p) } ?: "Search ›",
+                style = MaterialTheme.typography.titleLarge.merge(TabularNums), fontWeight = FontWeight.Bold,
+            )
+        }
+    }
 }
 
 /** Price history, the up-for-trade switch and price alerts for one of your cards. */

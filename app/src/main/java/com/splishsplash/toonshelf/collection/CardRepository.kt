@@ -372,6 +372,51 @@ class CardRepository(
         if (fixed > 0) { onChanged(); linkInBackground() }
     }
 
+    private val infoCache = java.util.concurrent.ConcurrentHashMap<String, CardResult>()
+
+    /** The database's full entry for a card (details, variants, marketplace prices); cached for this session. */
+    suspend fun details(card: Card): CardResult? {
+        val id = card.sourceId ?: return null
+        val key = card.game.name + "|" + id
+        infoCache[key]?.let { return it }
+        if (!sources.containsKey(card.game)) return null
+        val r = runCatching { lookupIds(card.game, listOf(id))[id] }.getOrNull() ?: return null
+        infoCache[key] = r
+        return r
+    }
+
+    /**
+     * One more or one fewer copy of [page]'s printing in [finish]. Graded slabs and wishlist entries
+     * are left alone; a new finish becomes its own card in the same binder. Returns false when the
+     * last copy of [page] itself would go (the screen asks before deleting it).
+     */
+    suspend fun changeCopies(page: Card, all: List<Card>, finish: CardFinish, delta: Int, result: CardResult?): Boolean {
+        if (page.wishlist && delta > 0 && page.finish == finish) {
+            update(page.copy(wishlist = false, quantity = 1, slot = page.slot)); return true
+        }
+        val same = all.firstOrNull { !it.wishlist && !it.isGraded && it.finish == finish && Trades.key(it) == Trades.key(page) }
+            ?: page.takeIf { !it.wishlist && it.finish == finish }
+        when {
+            delta > 0 && same != null -> update(same.copy(quantity = same.quantity + 1))
+            delta > 0 -> {
+                val now = System.currentTimeMillis()
+                val price = result?.priceFor(finish)
+                add(
+                    page.copy(
+                        id = 0, finish = finish, quantity = 1, wishlist = false, slot = null, grader = null, grade = null, certNumber = null,
+                        forTrade = false, alertAbove = null, alertBelow = null, manualValue = null, purchasePrice = null,
+                        marketPrice = price, priceAtAdd = price, priceUpdatedAt = price?.let { now }, addedAt = now, updatedAt = now,
+                    )
+                )
+            }
+            same == null -> Unit
+            same.quantity > 1 -> update(same.copy(quantity = same.quantity - 1))
+            same.id == page.id -> return false
+            else -> delete(same)
+        }
+        return true
+    }
+
     /** Hand-off from the scanner to the Add card screen, taken once when it opens. */
     @Volatile private var pendingScan: PendingScan? = null
     fun offerScan(p: PendingScan) { pendingScan = p }

@@ -107,6 +107,7 @@ import com.splishsplash.toonshelf.ui.components.ShelfIcons
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.graphicsLayer
+import com.splishsplash.toonshelf.collection.CardResult
 
 /** Binder colours (soft, readable behind white text-free tiles). */
 val BinderColors = listOf(
@@ -184,6 +185,21 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     /** On a friend's collection: their trade cards you want, and yours they want. */
     val matches: StateFlow<TradeMatches?> = (if (ownerId == null) flowOf(null) else combine(state, c.cards.cards) { st, mine -> Trades.matches(st.cards, mine) })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    suspend fun details(card: Card): CardResult? = c.cards.details(card)
+    /** false when the last copy of [page] itself would be removed (the screen confirms first). */
+    suspend fun changeCopies(page: Card, finish: CardFinish, delta: Int, info: CardResult?): Boolean =
+        c.cards.changeCopies(page, state.value.cards, finish, delta, info)
+    fun moveToBinder(card: Card, binderId: Long?) = viewModelScope.launch { c.cards.update(card.copy(binderId = binderId, slot = null)) }
+
+    /** Names of friends whose shared collection has this card (not just on their wishlist). */
+    suspend fun friendsOwning(card: Card): List<String> {
+        if (ownerId != null) return emptyList()
+        val key = Trades.key(card)
+        return c.friends.friends.value.mapNotNull { f ->
+            runCatching { c.friends.load(f.ownerId) }.getOrNull()?.takeIf { s -> s.cards.any { !it.wishlist && Trades.key(it) == key } }?.ownerName
+        }
+    }
 
     fun setAlerts(card: Card, above: Double?, below: Double?) = viewModelScope.launch { c.cards.update(card.copy(alertAbove = above, alertBelow = below)) }
     fun setTrade(card: Card, on: Boolean) = viewModelScope.launch { c.cards.update(card.copy(forTrade = on)) }
