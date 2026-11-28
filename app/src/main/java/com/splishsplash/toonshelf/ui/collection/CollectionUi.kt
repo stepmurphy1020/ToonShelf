@@ -213,6 +213,7 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     val shareName: String get() = c.prefs.shareName
     /** Your games (empty = all); a friend's collection shows everything. */
     val myGames: StateFlow<Set<CardGame>> = if (ownerId == null) c.prefs.myGames else MutableStateFlow(emptySet())
+    fun setMyGames(games: Set<CardGame>) = c.prefs.setMyGames(games)
 
     fun addFolder(b: Binder) = viewModelScope.launch { c.cards.addFolder(b) }
     fun updateDeck(deck: Binder, list: DeckList) = viewModelScope.launch { c.cards.updateBinder(deck.copy(rule = list.encode())) }
@@ -355,6 +356,7 @@ fun CollectionPane(
     var newBinder by remember { mutableStateOf(false) }
     var month by rememberSaveable { mutableStateOf(false) }
     var openRarity by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickGames by remember { mutableStateOf(false) }
     val myGames by vm.myGames.collectAsStateWithLifecycle()
     val moves by vm.movers.collectAsStateWithLifecycle()
     val matches by vm.matches.collectAsStateWithLifecycle()
@@ -403,10 +405,15 @@ fun CollectionPane(
             }
         }
         if (st.readOnly) matches?.takeIf { !it.isEmpty }?.let { m -> item(key = "matches") { MatchesCard(m, st.ownerName, onOpenCard) } }
-        if (st.summary.games.size > 1 && view != CollectionView.OVERVIEW.ordinal && view != CollectionView.BINDERS.ordinal && view != CollectionView.MOVERS.ordinal) item(key = "games") {
+        // Switch between games: the ones you collect (or every game), plus any you have cards from.
+        val switchable = CardGame.entries.filter { g ->
+            g in st.summary.games || (if (myGames.isEmpty()) !st.readOnly else g in myGames)
+        }
+        if (switchable.isNotEmpty() && view != CollectionView.BINDERS.ordinal && view != CollectionView.MOVERS.ordinal) item(key = "games") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { ToonChip(selected = game == null, onClick = { game = null }, label = "All games") }
-                items(st.summary.games) { g -> ToonChip(selected = selectedGame == g, onClick = { game = g.name }, label = g.label) }
+                items(switchable) { g -> ToonChip(selected = selectedGame == g, onClick = { game = g.name }, label = g.label) }
+                if (!st.readOnly) item { ToonChip(selected = false, onClick = { pickGames = true }, label = "Edit games") }
             }
         }
         when (CollectionView.entries[view]) {
@@ -420,16 +427,25 @@ fun CollectionPane(
                         if (!st.readOnly) item { QuickAction(ShelfIcons.Trend, "Price moves") { open(CollectionView.MOVERS) } }
                         item { QuickAction(ShelfIcons.Heart, "Wishlist") { open(CollectionView.WISHLIST) } }
                         item { QuickAction(ShelfIcons.Sets, "Expansions", onExpansions) }
-                        if (!st.readOnly && (myGames.isEmpty() || CardGame.POKEMON in myGames)) item { QuickAction(ShelfIcons.Grid, "Pokédex", onPokedex) }
+                        if (!st.readOnly && (myGames.isEmpty() || CardGame.POKEMON in myGames) && (selectedGame == null || selectedGame == CardGame.POKEMON)) item { QuickAction(ShelfIcons.Grid, "Pokédex", onPokedex) }
                         item { QuickAction(ShelfIcons.Sets, "My sets") { open(CollectionView.SETS) } }
                         item { QuickAction(ShelfIcons.Trend, "Rarities") { open(CollectionView.RARITIES) } }
                         if (!st.readOnly) item { QuickAction(ShelfIcons.Import, "Import", onImport) }
                     }
                 }
-                val owned = st.cards.filter { !it.wishlist }
-                // One row per game when you collect more than one.
+                val owned = shownCards.filter { !it.wishlist }
+                if (selectedGame != null) item(key = "gameTotal") {
+                    Text(
+                        "${selectedGame.label}: ${owned.sumOf { it.quantity }} cards · ${formatMoney(owned.sumOf { it.totalValue })}",
+                        style = MaterialTheme.typography.titleSmall.merge(TabularNums),
+                    )
+                }
+                if (selectedGame != null && shownCards.isEmpty()) item(key = "gameEmpty") {
+                    Text("No ${selectedGame.label} cards yet. Search or scan to add some.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                // One row per game when you collect more than one (and haven't picked one).
                 val gamesHere = st.summary.games.filter { myGames.isEmpty() || it in myGames }
-                if (gamesHere.size > 1) gamesHere.forEach { g ->
+                if (selectedGame == null && gamesHere.size > 1) gamesHere.forEach { g ->
                     val mine = owned.filter { it.game == g }
                     if (mine.isNotEmpty()) item(key = "game-${g.name}") {
                         Shelf(ShelfIcons.Collection, "${g.label} · ${formatMoney(mine.sumOf { it.totalValue })}", onViewAll = { game = g.name; open(CollectionView.CARDS, CardSort.RECENT) }) {
@@ -469,7 +485,7 @@ fun CollectionPane(
                         items(sortCards(trade, CardSort.VALUE).take(15), key = { "t" + it.id }) { c -> CardThumb(c) { onOpenCard(c.id) } }
                     }
                 }
-                val wish = st.cards.filter { it.wishlist }
+                val wish = shownCards.filter { it.wishlist }
                 if (wish.isNotEmpty()) item(key = "wishShelf") {
                     Shelf(ShelfIcons.Heart, "Wishlist", onViewAll = { open(CollectionView.WISHLIST) }) {
                         items(sortCards(wish, CardSort.VALUE).take(15), key = { "w" + it.id }) { c -> CardThumb(c) { onOpenCard(c.id) } }
@@ -594,6 +610,24 @@ fun CollectionPane(
     }
 
     if (newBinder) FolderDialog(null, st.binders, onDismiss = { newBinder = false }) { b -> vm.addFolder(b); newBinder = false }
+    if (pickGames) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { pickGames = false },
+        title = { Text("Games I collect") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "These show up here, in Add card, the scanner and Expansions. Pick none to see every game.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CardGame.entries.forEach { g ->
+                        ToonChip(selected = g in myGames, onClick = { vm.setMyGames(if (g in myGames) myGames - g else myGames + g) }, label = g.label)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { pickGames = false }) { Text("Done") } },
+    )
 }
 
 @Composable
