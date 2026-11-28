@@ -847,7 +847,7 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
             val r = runCatching { c.cards.search(g, q) }
             _search.value = r.fold(
                 { list -> Search(q, results = list, error = if (list.isEmpty()) "Nothing found. Check the spelling, or add it by hand." else null) },
-                { e -> Search(q, error = if (e is IOException) "No connection. You can add it by hand." else "Search failed.") },
+                { e -> Search(q, error = if (e is IOException) com.splishsplash.toonshelf.online.Http.explain(e, g.label + " search") + " Or add it by hand." else "Search failed.") },
             )
         }
     }

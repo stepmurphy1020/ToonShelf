@@ -63,3 +63,12 @@ class CardInfoTest {
         assertNotNull(CardInfoParser.date("1999-01-09"))
     }
 }
+
+class HttpErrorsTest {
+    @Test fun serverTroubleIsNotCalledNoConnection() {
+        val busy = com.splishsplash.toonshelf.online.Http.explain(com.splishsplash.toonshelf.online.Http.ServerTroubleException("Pokémon TCG API", 500))
+        assertTrue(busy.contains("having trouble") && busy.contains("500"))
+        assertTrue(com.splishsplash.toonshelf.online.Http.explain(java.net.UnknownHostException("api")).startsWith("No connection"))
+        assertTrue(com.splishsplash.toonshelf.online.Http.explain(java.net.SocketTimeoutException(), "Pokémon search").startsWith("Pokémon search took too long"))
+    }
+}

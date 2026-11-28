@@ -137,7 +137,7 @@ class ScanViewModel(private val c: AppContainer) : ViewModel() {
                             if (list.isEmpty()) Phase.Problem("Couldn't find \"${guess.query}\" in ${guess.game.label}.", query = PendingScan.Query(guess.game, guess.query))
                             else Phase.Results(guess, list.take(30))
                         },
-                        { e -> Phase.Problem(if (e is IOException) "No connection, so the card can't be looked up." else "Lookup failed.", query = PendingScan.Query(guess.game, guess.query)) },
+                        { e -> Phase.Problem(if (e is IOException) com.splishsplash.toonshelf.online.Http.explain(e) else "Lookup failed.", query = PendingScan.Query(guess.game, guess.query)) },
                     )
                 }
             }

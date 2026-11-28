@@ -115,12 +115,39 @@ object Http {
         }
     }
 
+    /** The server answered with an error of its own (5xx): it's having trouble, your connection is fine. */
+    class ServerTroubleException(val label: String, val code: Int) : IOException("$label HTTP $code")
+
+    /** A short line for the person: the server's having trouble, or the phone can't get online. */
+    fun explain(e: Throwable, what: String = "the card database"): String = when (e) {
+        is ServerTroubleException -> "${e.label} is having trouble right now (error ${e.code}). Try again in a moment."
+        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "No connection. Check you're online and try again."
+        is java.net.SocketTimeoutException -> "${what.replaceFirstChar { it.uppercase() }} took too long to answer. Try again in a moment."
+        else -> "Couldn't reach $what (${e.message ?: "unknown error"})."
+    }
+
     /**
      * Plain GET/POST for the card databases: the body, or null on 404 and on "no results" 400s
-     * (YGOPRODeck answers an empty search with 400). Throws IOException on other failures.
+     * (YGOPRODeck answers an empty search with 400). A server error (5xx) or a timeout is tried up to
+     * three times with short pauses, since these free APIs hiccup; then it throws.
      */
     @Throws(IOException::class)
     fun fetch(label: String, url: String, method: String = "GET", body: String? = null, headers: Map<String, String> = emptyMap()): String? {
+        var last: IOException? = null
+        for (attempt in 0 until 3) {
+            if (attempt > 0) Thread.sleep(700L * attempt)
+            try {
+                return fetchOnce(label, url, method, body, headers)
+            } catch (e: ServerTroubleException) {
+                last = e
+            } catch (e: java.net.SocketTimeoutException) {
+                last = e
+            }
+        }
+        throw last ?: IOException("$label failed")
+    }
+
+    private fun fetchOnce(label: String, url: String, method: String, body: String?, headers: Map<String, String>): String? {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15_000
@@ -141,6 +168,7 @@ object Http {
                 val err = runCatching { conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } }.getOrNull().orEmpty()
                 if (err.contains("no card", ignoreCase = true) || err.contains("not found", ignoreCase = true)) return null
             }
+            if (code >= 500) throw ServerTroubleException(label, code)
             if (code !in 200..299) throw IOException("$label HTTP $code")
             return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } finally {
