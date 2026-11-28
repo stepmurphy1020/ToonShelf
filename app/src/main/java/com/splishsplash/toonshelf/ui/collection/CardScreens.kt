@@ -126,6 +126,8 @@ import com.splishsplash.toonshelf.collection.MarketPrice
 import com.splishsplash.toonshelf.collection.Trades
 import androidx.compose.ui.unit.sp
 import com.splishsplash.toonshelf.ui.components.Tag
+import com.splishsplash.toonshelf.collection.DeckList
+import com.splishsplash.toonshelf.ui.components.ProgressTrack
 
 @Composable
 internal fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
@@ -182,6 +184,12 @@ fun BinderScreen(
                     "Fills itself: " + SmartRule.decode(binder.rule).describe(),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (binder?.kind == BinderKind.BINDER && binder.trackProgress) Folders.progress(binder, st.cards)?.let { (got, of) ->
+                    if (of > 0) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("$got of $of collected", style = MaterialTheme.typography.labelMedium.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ProgressTrack(got.toFloat() / of, BinderColors[binder.color.mod(BinderColors.size)], height = 5.dp)
+                    }
+                }
                 if (binder?.kind == BinderKind.BINDER) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ToonChip(selected = showPages, onClick = { showPages = true }, label = "Pages")
                     ToonChip(selected = !showPages, onClick = { showPages = false }, label = "Grid")
@@ -189,6 +197,8 @@ fun BinderScreen(
             }
             when {
                 binder?.kind == BinderKind.GROUP -> GroupContents(st, binder, onOpenBinder, onNewFolder = { newInGroup = true })
+                binder?.kind == BinderKind.DECK -> DeckContents(binder, st, vm, onOpenCard)
+                binder?.kind == BinderKind.POKEDEX -> PokedexFolderContents(binder, st, vm, onOpenCard)
                 binder?.kind == BinderKind.BINDER && showPages -> BinderPages(binder, cards + wanted, st.readOnly, vm, onOpenCard, onAddCard, onAddWanted)
                 else -> CardGrid(cards + wanted, st.readOnly, onOpenCard, onAddCard = if (binder?.kind == BinderKind.SMART || st.readOnly) null else onAddCard)
             }
@@ -207,6 +217,8 @@ fun BinderScreen(
                     BinderKind.BINDER -> "The binder goes away; its cards stay in your collection under \"Not in a binder\"."
                     BinderKind.SMART -> "The smart folder goes away. It doesn't hold cards, so none are removed."
                     BinderKind.GROUP -> "The group goes away; its binders and smart folders move back to the Collection tab."
+                    BinderKind.DECK -> "The deck list goes away. It doesn't hold cards, so none are removed."
+                    BinderKind.POKEDEX -> "The Pokédex folder goes away. It doesn't hold cards, so none are removed."
                 }
             )
         },
@@ -289,7 +301,7 @@ private fun androidx.compose.foundation.layout.BoxScope.PocketTags(c: Card) {
 @Composable
 private fun BinderPages(binder: Binder, cards: List<Card>, readOnly: Boolean, vm: CollectionViewModel, onOpenCard: (Long) -> Unit, onAddCard: () -> Unit, onAddWanted: () -> Unit) {
     val per = binder.pocketsPerPage
-    var pockets by remember(cards, per) { mutableStateOf(Folders.pockets(cards, per)) }
+    var pockets by remember(cards, per, binder.pageCount, binder.skipFirstPage) { mutableStateOf(Folders.binderPockets(binder, cards)) }
     var arranging by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Int?>(null) }
     val pageCount = (pockets.size / per).coerceAtLeast(1)
@@ -298,7 +310,7 @@ private fun BinderPages(binder: Binder, cards: List<Card>, readOnly: Boolean, vm
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Page ${pager.currentPage + 1} of $pageCount", Modifier.weight(1f),
+                if (binder.skipFirstPage && pager.currentPage == 0) "Inside cover · page 1 of $pageCount" else "Page ${pager.currentPage + 1} of $pageCount", Modifier.weight(1f),
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!readOnly) {
@@ -490,6 +502,18 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
                 binder?.let { Tag(it.name, BinderColors[it.color.mod(BinderColors.size)].copy(alpha = 0.3f)) }
                 smart.forEach { Tag("${it.name} (smart)", MaterialTheme.colorScheme.surfaceVariant) }
                 if (binder == null && smart.isEmpty()) Text("Not in any folder yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val decks = st.binders.filter { it.kind == BinderKind.DECK }
+            val inDecks = decks.filter { d -> DeckList.decode(d.rule).let { l -> l.cards.any { e -> l.ownedRows(e, listOf(c.copy(wishlist = false))).isNotEmpty() } } }
+            if (inDecks.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                inDecks.forEach { Tag("${it.name} (deck)", MaterialTheme.colorScheme.surfaceVariant) }
+            }
+            if (!st.readOnly && decks.isNotEmpty()) Box {
+                var deckMenu by remember { mutableStateOf(false) }
+                ToonButton(onClick = { deckMenu = true }, kind = ButtonKind.OUTLINED, small = true) { Text("+ Add to a deck") }
+                DropdownMenu(expanded = deckMenu, onDismissRequest = { deckMenu = false }) {
+                    decks.forEach { d -> DropdownMenuItem(text = { Text(d.name) }, onClick = { deckMenu = false; vm.addToDeck(d, c) }) }
+                }
             }
             if (!st.readOnly) Box {
                 ToonButton(onClick = { binderMenu = true }, kind = ButtonKind.OUTLINED, small = true) { Text(if (binder == null) "+ Add to a binder" else "Move to another binder") }

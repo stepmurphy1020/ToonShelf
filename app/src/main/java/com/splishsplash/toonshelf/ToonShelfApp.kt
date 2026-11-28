@@ -42,6 +42,8 @@ class ToonShelfApp : Application() {
         ReleaseWorker.schedule(this)
         container.appScope.launch { container.repository.repairMissingCovers() }
         container.appScope.launch { runCatching { container.cards.repairDexNames() } }
+        // Pokédex folders need the species list; it's cached on the phone after the first load.
+        container.appScope.launch { runCatching { container.cards.pokedex() } }
     }
 }
 

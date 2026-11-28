@@ -48,6 +48,9 @@
   over 7 and 30 days, and alerts when a card rises or falls to a price you set.
 - **Trading.** Mark cards up for trade, share your trade list, and see which of a friend's trade cards are on your
   wishlist (and which of yours are on theirs).
+- **Decks and Pokédex folders.** Deck lists with copy counts, what you own and what's missing, the size rule for each
+  game and test hands; Pokédex folders with one slot per Pokémon. Binders can have an icon, a fixed number of pages,
+  a skipped first page, progress tracking and be kept private from friends.
 - **Binders, smart folders and groups.** Binders show as real pocket pages (4, 9 or 12 per page) where you choose
   each card's pocket and the cover. Smart folders fill themselves from rules (a game, name, set, rarity, finish,
   language, graded or raw, a value range). Groups hold binders and smart folders.

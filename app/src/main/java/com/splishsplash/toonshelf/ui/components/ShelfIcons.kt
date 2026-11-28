@@ -88,5 +88,10 @@ object ShelfIcons {
             "M5 14H9A1 1 0 0 1 10 15V19A1 1 0 0 1 9 20H5A1 1 0 0 1 4 19V15A1 1 0 0 1 5 14Z", "M17 14V20", "M14 17H20",
         ),
     )
+    val Star = icon("Star", false, emptyList(), listOf("M12 3.5L14.6 8.9L20.5 9.7L16.2 13.8L17.3 19.6L12 16.8L6.7 19.6L7.8 13.8L3.5 9.7L9.4 8.9Z"))
+    val Flame = icon("Flame", false, emptyList(), listOf("M12 21C8.1 21 5.5 18.4 5.5 14.9C5.5 10.6 9.2 8.6 9.6 3.5C12.6 5.6 13.4 8.3 13.1 10.3C14.3 9.6 15 8.4 15.2 7C17.4 8.9 18.5 11.6 18.5 14.6C18.5 18.4 15.9 21 12 21Z"))
+    val Bolt = icon("Bolt", false, emptyList(), listOf("M13.5 3L5.5 13.5H11.5L10.5 21L18.5 10.5H12.5Z"))
+    val Trophy = icon("Trophy", false, emptyList(), listOf("M7.5 4H16.5V9.5A4.5 4.5 0 0 1 7.5 9.5Z", "M7.5 6H4.5A3 3 0 0 0 7.8 10.5", "M16.5 6H19.5A3 3 0 0 1 16.2 10.5", "M12 14V17.5", "M8.5 20.5H15.5", "M9.5 17.5H14.5V20.5H9.5Z"))
+    val Gem = icon("Gem", false, emptyList(), listOf("M7 4.5H17L20.5 9.5L12 20L3.5 9.5Z", "M3.5 9.5H20.5", "M9.5 4.5L8 9.5L12 20L16 9.5L14.5 4.5"))
     val Plus = icon("Add", false, emptyList(), listOf("M12 5V19", "M5 12H19"))
 }

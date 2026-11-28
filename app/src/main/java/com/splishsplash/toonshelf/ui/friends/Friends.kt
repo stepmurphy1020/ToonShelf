@@ -172,7 +172,7 @@ class FriendsViewModel(private val c: AppContainer) : ViewModel() {
         set(v) { c.prefs.shareReviews = v }
 
     suspend fun shelfJson(name: String, includeReviews: Boolean): String =
-        ShelfFile.encode(c.repository.getAll(), name, c.prefs.shelfOwnerId, includeReviews)
+        ShelfFile.encode(c.repository.getAll(), name, c.prefs.shelfOwnerId, includeReviews, cards = c.cards.getAll(), binders = c.cards.getBinders())
 
     /** A picked file: a shelf goes to Friends; returns its owner id, or null when it isn't one. */
     suspend fun open(bytes: ByteArray): String? {

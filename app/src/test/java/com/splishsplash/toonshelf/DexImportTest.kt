@@ -76,6 +76,23 @@ class DexImportTest {
         assertEquals(2, drafts.filter { it.binderName == "Vintage" }.sumOf { it.card.quantity })
     }
 
+    @Test fun decksAndWantedFromFolders() {
+        assertEquals("deck", DexImport.folderType("/users/A/folders/d2?screenTitle=Kangaskhan&type=deck"))
+        val coll = listOf(DexImport.Tile("u1", "base2-21", null, null), DexImport.Tile("u2", "me1-164", null, null))
+        val binder = listOf(DexImport.Tile("u1", "base2-21", null, null), DexImport.Tile("w9", "gym1-36", null, "https://img/g.png"))
+        val deck = listOf(DexImport.Tile("u2", "me1-164", null, null), DexImport.Tile("d1", "xy2-109", null, null), DexImport.Tile("d2", "xy2-109", null, null))
+        val plan = DexImport.planFolders(coll, listOf(Triple("Favourites", "binder", binder), Triple("Kangaskhan", "deck", deck)))
+        // Owned card goes in the binder; the card the binder lists but you don't own comes in wanted.
+        assertEquals("Favourites", plan.tiles.single { it.entryId == "u1" }.folder)
+        assertTrue(plan.tiles.single { it.entryId == "w9" }.wanted)
+        // A deck doesn't move your cards; it becomes a deck list counting copies.
+        assertNull(plan.tiles.single { it.entryId == "u2" }.folder)
+        val cards = DexImport.deckCards(plan.decks.single().second, emptyMap(), mapOf("xy2-109" to ("M Kangaskhan EX" to "Flashfire")))
+        assertEquals(2, cards.single { it.name == "M Kangaskhan EX" }.count)
+        val drafts = DexImport.drafts(DexImport.group(plan.tiles), emptyMap(), emptyMap(), "Dex", 0L)
+        assertTrue(drafts.single { it.card.number == "36" }.card.wishlist)
+    }
+
     @Test fun variants() {
         assertEquals(CardFinish.NORMAL, DexImport.finishOf(null))
         assertEquals(CardFinish.FIRST_EDITION, DexImport.finishOf("firstEdition"))

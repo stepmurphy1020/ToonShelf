@@ -109,6 +109,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.graphicsLayer
 import com.splishsplash.toonshelf.collection.CardResult
 import com.splishsplash.toonshelf.collection.rarityCounts
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.splishsplash.toonshelf.collection.DeckList
+import com.splishsplash.toonshelf.collection.DeckCard
+import com.splishsplash.toonshelf.collection.PokedexFolder
+import androidx.compose.foundation.layout.size
+import com.splishsplash.toonshelf.collection.Pokedex
 
 /** Binder colours (soft, readable behind white text-free tiles). */
 val BinderColors = listOf(
@@ -209,6 +215,15 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     val myGames: StateFlow<Set<CardGame>> = if (ownerId == null) c.prefs.myGames else MutableStateFlow(emptySet())
 
     fun addFolder(b: Binder) = viewModelScope.launch { c.cards.addFolder(b) }
+    fun updateDeck(deck: Binder, list: DeckList) = viewModelScope.launch { c.cards.updateBinder(deck.copy(rule = list.encode())) }
+    /** One more copy of [card] in [deck]'s list. */
+    fun addToDeck(deck: Binder, card: Card) = viewModelScope.launch {
+        val list = DeckList.decode(deck.rule)
+        val image = card.imageUrl ?: card.imageUri?.takeIf { it.startsWith("http") }
+        c.cards.updateBinder(deck.copy(rule = list.copy(game = if (list.cards.isEmpty()) card.game else list.game)
+            .plus(DeckCard(card.name, 1, card.setName, card.number, card.sourceId, image)).encode()))
+    }
+    suspend fun loadPokedex() = c.cards.pokedex()
     fun updateFolder(b: Binder) = viewModelScope.launch { c.cards.updateBinder(b) }
     fun deleteBinder(b: Binder) = viewModelScope.launch { c.cards.deleteBinder(b) }
     fun setCover(b: Binder, card: Card?) = viewModelScope.launch { c.cards.updateBinder(b.copy(coverCardId = card?.id)) }
@@ -611,10 +626,15 @@ fun BinderTile(t: BinderSummary, modifier: Modifier, onClick: () -> Unit) {
                 )
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(t.binder?.name ?: "Not in a binder", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        folderIcon(t.binder?.icon)?.let { Icon(it, null, tint = color, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
+                        Text(t.binder?.name ?: "Not in a binder", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                     val kindLine = when (t.binder?.kind) {
                         BinderKind.GROUP -> "Group · ${t.folders} folder${if (t.folders == 1) "" else "s"} · "
                         BinderKind.SMART -> "Smart · "
+                        BinderKind.DECK -> "Deck · "
+                        BinderKind.POKEDEX -> "Pokédex · "
                         else -> ""
                     }
                     Text(
@@ -622,6 +642,12 @@ fun BinderTile(t: BinderSummary, modifier: Modifier, onClick: () -> Unit) {
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(formatMoney(t.value), style = MaterialTheme.typography.labelLarge.merge(TabularNums))
+                    t.progress?.let { (got, of) ->
+                        if (of > 0) {
+                            Text("$got of $of", style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            ProgressTrack(got.toFloat() / of, color, height = 4.dp)
+                        }
+                    }
                 }
             }
         }
@@ -651,9 +677,30 @@ private fun SetRow(s: SetProgress) {
 /** Pocket layouts offered for binders: columns × rows. */
 val PocketLayouts = listOf(2 to 2, 3 to 3, 4 to 3)
 
+/** Album sizes offered for binders; null = grows as you add cards. */
+private val PageCounts = listOf<Int?>(null, 5, 10, 20, 30, 50)
+
+/** The icons a folder can have, by the name stored on it. */
+val FolderIcons: List<Pair<String, ImageVector>> = listOf(
+    "cards" to ShelfIcons.Collection, "binder" to ShelfIcons.Binder, "star" to ShelfIcons.Star, "flame" to ShelfIcons.Flame,
+    "bolt" to ShelfIcons.Bolt, "trophy" to ShelfIcons.Trophy, "gem" to ShelfIcons.Gem, "heart" to ShelfIcons.Heart,
+    "trade" to ShelfIcons.Trade, "grid" to ShelfIcons.Grid,
+)
+fun folderIcon(name: String?): ImageVector? = FolderIcons.firstOrNull { it.first == name }?.second
+
+/** What each kind of folder is for, shown when creating one. */
+private fun kindNote(k: BinderKind) = when (k) {
+    BinderKind.BINDER -> "Holds the cards you put in it, on pocket pages you can arrange. Wanted cards wait greyed out in their pocket."
+    BinderKind.SMART -> "Fills itself with every card that matches the rules below, wherever the card is kept."
+    BinderKind.GROUP -> "Holds other folders, like a shelf or a box."
+    BinderKind.DECK -> "A deck list with copy counts. It checks each card against your collection, shows what's missing and deals test hands."
+    BinderKind.POKEDEX -> "One slot per Pokémon, filled with your best card of each. Empty slots show who you still need."
+}
+
 /**
- * Create or edit a binder, smart folder or group: name, colour, which group it sits in, a binder's
- * pocket layout, and a smart folder's rules. The kind is fixed when editing.
+ * Create or edit any folder: name, icon, colour, group and privacy, plus what its kind needs:
+ * a binder's pages and progress options, a smart folder's rules, a deck's game, a Pokédex's range.
+ * The kind is fixed once created.
  */
 @Composable
 fun FolderDialog(
@@ -667,12 +714,34 @@ fun FolderDialog(
     var kind by remember { mutableStateOf(folder?.kind ?: startKind) }
     var name by remember { mutableStateOf(folder?.name.orEmpty()) }
     var color by remember { mutableIntStateOf(folder?.color ?: 0) }
+    var icon by remember { mutableStateOf(folder?.icon) }
     var parent by remember { mutableStateOf(folder?.parentId ?: startParent) }
     var layout by remember { mutableStateOf((folder?.columns ?: 3) to (folder?.rows ?: 3)) }
     var rule by remember { mutableStateOf(SmartRule.decode(folder?.rule)) }
     var minText by remember { mutableStateOf(rule.minValue?.let { "%.2f".format(it) }.orEmpty()) }
     var maxText by remember { mutableStateOf(rule.maxValue?.let { "%.2f".format(it) }.orEmpty()) }
+    var trackProgress by remember { mutableStateOf(folder?.trackProgress ?: true) }
+    var trackVariants by remember { mutableStateOf(folder?.trackVariants ?: false) }
+    var pageCount by remember { mutableStateOf(folder?.pageCount) }
+    var skipFirst by remember { mutableStateOf(folder?.skipFirstPage ?: false) }
+    var private by remember { mutableStateOf(folder?.isPrivate ?: false) }
+    val deck = remember { DeckList.decode(folder?.rule.takeIf { folder?.kind == BinderKind.DECK }) }
+    var deckGame by remember { mutableStateOf(deck.game) }
+    val dex = remember { PokedexFolder.decode(folder?.rule.takeIf { folder?.kind == BinderKind.POKEDEX }) }
+    var dexFrom by remember { mutableStateOf(dex.from.toString()) }
+    var dexTo by remember { mutableStateOf(dex.to.toString()) }
     val choosableGroups = groups.filter { it.kind == BinderKind.GROUP && it.id != folder?.id }
+
+    @Composable
+    fun switchRow(title: String, note: String, on: Boolean, set: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(8.dp))
+        androidx.compose.material3.Switch(checked = on, onCheckedChange = set)
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (folder == null) "New ${kind.label.lowercase()}" else "Edit ${kind.label.lowercase()}") },
@@ -681,14 +750,7 @@ fun FolderDialog(
                 if (folder == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     BinderKind.entries.forEach { k -> ToonChip(selected = kind == k, onClick = { kind = k }, label = k.label) }
                 }
-                Text(
-                    when (kind) {
-                        BinderKind.BINDER -> "Holds the cards you put in it, on pocket pages you can arrange."
-                        BinderKind.SMART -> "Fills itself with every card that matches the rules below, wherever the card is kept."
-                        BinderKind.GROUP -> "Holds binders and smart folders, like a shelf or a box."
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(kindNote(kind), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     name, { name = it }, label = { Text("Name") }, singleLine = true,
                     placeholder = {
@@ -697,10 +759,24 @@ fun FolderDialog(
                                 BinderKind.BINDER -> "e.g. Trade binder"
                                 BinderKind.SMART -> "e.g. All my Charizards"
                                 BinderKind.GROUP -> "e.g. Pokémon"
+                                BinderKind.DECK -> "e.g. Kangaskhan deck"
+                                BinderKind.POKEDEX -> "e.g. Kanto 151"
                             }
                         )
                     },
                 )
+                Text("Icon", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ToonChip(selected = icon == null, onClick = { icon = null }, label = "Cover card")
+                    FolderIcons.forEach { (key, vec) ->
+                        Surface(
+                            onClick = { icon = key }, shape = RoundedCornerShape(8.dp),
+                            color = if (icon == key) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (icon == key) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(36.dp),
+                        ) { Box(contentAlignment = Alignment.Center) { Icon(vec, key) } }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BinderColors.forEachIndexed { i, c ->
                         Surface(
@@ -711,14 +787,6 @@ fun FolderDialog(
                         ) {}
                     }
                 }
-                if (kind == BinderKind.BINDER) {
-                    Text("Pockets per page", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PocketLayouts.forEach { l ->
-                            ToonChip(selected = layout == l, onClick = { layout = l }, label = "${l.first * l.second} (${l.first}×${l.second})")
-                        }
-                    }
-                }
                 if (kind != BinderKind.GROUP && choosableGroups.isNotEmpty()) {
                     Text("In group", style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -726,20 +794,74 @@ fun FolderDialog(
                         choosableGroups.forEach { g -> ToonChip(selected = parent == g.id, onClick = { parent = g.id }, label = g.name) }
                     }
                 }
-                if (kind == BinderKind.SMART) SmartRuleFields(rule, { rule = it }, minText, { minText = it }, maxText, { maxText = it })
+                when (kind) {
+                    BinderKind.BINDER -> {
+                        Text("Page size", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PocketLayouts.forEach { l ->
+                                ToonChip(selected = layout == l, onClick = { layout = l }, label = "${l.first * l.second} pockets (${l.first}×${l.second})")
+                            }
+                        }
+                        Text("Pages", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PageCounts.forEach { n -> ToonChip(selected = pageCount == n, onClick = { pageCount = n }, label = n?.let { "$it pages" } ?: "Grows as you add") }
+                        }
+                        switchRow("Track progress", "Show how many of its pockets you've filled, counting wanted cards.", trackProgress) { trackProgress = it }
+                        switchRow(
+                            "Track variants",
+                            "A wanted card only counts once you own that exact variant (e.g. only the Holo), not just the card.",
+                            trackVariants,
+                        ) { trackVariants = it }
+                        switchRow("Skip first page", "Leave page 1 empty, like an album's first page facing the cover.", skipFirst) { skipFirst = it }
+                    }
+                    BinderKind.SMART -> SmartRuleFields(rule, { rule = it }, minText, { minText = it }, maxText, { maxText = it })
+                    BinderKind.DECK -> {
+                        Text("Game", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CardGame.entries.filter { it.hasDatabase }.forEach { g -> ToonChip(selected = deckGame == g, onClick = { deckGame = g }, label = g.label) }
+                        }
+                        switchRow("Track progress", "Show how many of the deck's cards you own.", trackProgress) { trackProgress = it }
+                    }
+                    BinderKind.POKEDEX -> {
+                        Text("Which Pokémon", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PokedexFolder.REGIONS.forEach { (label, r) ->
+                                ToonChip(
+                                    selected = dexFrom == r.first.toString() && dexTo == r.last.toString(),
+                                    onClick = { dexFrom = r.first.toString(); dexTo = r.last.toString() },
+                                    label = label,
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(dexFrom, { dexFrom = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("From #") }, singleLine = true)
+                            OutlinedTextField(dexTo, { dexTo = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("To #") }, singleLine = true)
+                        }
+                    }
+                    BinderKind.GROUP -> Unit
+                }
+                switchRow("Private", "Friends can't see this folder or its cards on your shared shelf.", private) { private = it }
             }
         },
         confirmButton = {
             ToonButton(
                 onClick = {
                     val r = rule.copy(minValue = minText.replace(',', '.').toDoubleOrNull(), maxValue = maxText.replace(',', '.').toDoubleOrNull())
+                    val from = dexFrom.toIntOrNull()?.coerceIn(1, 2000) ?: 1
                     val base = folder ?: Binder(name = name)
                     onSave(
                         base.copy(
-                            name = name.trim(), color = color, kind = kind,
+                            name = name.trim(), color = color, kind = kind, icon = icon,
                             parentId = if (kind == BinderKind.GROUP) null else parent,
-                            rule = if (kind == BinderKind.SMART) r.encode() else null,
+                            rule = when (kind) {
+                                BinderKind.SMART -> r.encode()
+                                BinderKind.DECK -> deck.copy(game = deckGame).encode()
+                                BinderKind.POKEDEX -> PokedexFolder(from, (dexTo.toIntOrNull() ?: from).coerceAtLeast(from)).encode()
+                                else -> null
+                            },
                             columns = layout.first, rows = layout.second,
+                            trackProgress = trackProgress, trackVariants = trackVariants, pageCount = pageCount,
+                            skipFirstPage = skipFirst, isPrivate = private,
                         )
                     )
                 },

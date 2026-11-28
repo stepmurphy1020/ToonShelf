@@ -94,6 +94,9 @@ data class DexEntry(val number: Int, val slug: String) {
 }
 
 object Pokedex {
+    /** The list once loaded (Pokédex screen or start-up), for Pokédex folders. Empty until then. */
+    @Volatile var cached: List<DexEntry> = emptyList()
+
     /** PokéAPI /pokemon-species?limit=…: national number is the position in the list. */
     fun parse(json: String): List<DexEntry> {
         val results = JSONObject(json).optJSONArray("results") ?: return emptyList()

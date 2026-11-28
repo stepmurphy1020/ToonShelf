@@ -193,7 +193,11 @@ enum class BinderKind(val label: String) {
     /** Fills itself with every card matching its rules. */
     SMART("Smart folder"),
     /** Holds binders and smart folders. */
-    GROUP("Group");
+    GROUP("Group"),
+    /** A deck list: cards and counts, checked against what you own. Holds no cards itself. */
+    DECK("Deck"),
+    /** One slot per Pokémon in a range, filled with one of your cards of each. */
+    POKEDEX("Pokédex");
 
     companion object {
         fun fromName(name: String?): BinderKind = entries.firstOrNull { it.name == name } ?: BINDER
@@ -218,6 +222,18 @@ data class Binder(
     val rows: Int = 3,
     /** The card shown on the binder's tile; null = its most valuable card. */
     val coverCardId: Long? = null,
+    /** One of the folder icons (FolderIcons); null = the cover card only. */
+    val icon: String? = null,
+    /** Show "owned of total" with a bar (wanted cards count toward the total). */
+    val trackProgress: Boolean = true,
+    /** A wanted card only counts as collected when you own that exact variant (not just the card). */
+    val trackVariants: Boolean = false,
+    /** A fixed number of pages, like a real album; null = pages grow as cards are added. */
+    val pageCount: Int? = null,
+    /** Page 1 stays empty, like an album's first page facing the cover. */
+    val skipFirstPage: Boolean = false,
+    /** Left out of the shelf file friends see. */
+    val isPrivate: Boolean = false,
 ) {
     val pocketsPerPage: Int get() = (columns * rows).coerceAtLeast(1)
 }

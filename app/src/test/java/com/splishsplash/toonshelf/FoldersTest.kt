@@ -123,3 +123,38 @@ class FoldersTest {
         assertEquals(9, old.pocketsPerPage)
     }
 }
+
+class DeckAndDexFolderTest {
+    private val k1 = com.splishsplash.toonshelf.data.Card(id = 1, game = com.splishsplash.toonshelf.data.CardGame.POKEMON, name = "Kangaskhan", number = "21", sourceId = "base2-21", quantity = 2)
+    private val k2 = com.splishsplash.toonshelf.data.Card(id = 2, game = com.splishsplash.toonshelf.data.CardGame.POKEMON, name = "Mega Kangaskhan ex", number = "164", sourceId = "me1-164", wishlist = true)
+
+    @Test fun deckOwnershipAndRules() {
+        var d = com.splishsplash.toonshelf.collection.DeckList(com.splishsplash.toonshelf.data.CardGame.POKEMON)
+        val kang = com.splishsplash.toonshelf.collection.DeckCard("Kangaskhan", 1, "Jungle", "21", "base2-21")
+        d = d.plus(kang).plus(kang).plus(kang).plus(com.splishsplash.toonshelf.collection.DeckCard("Mega Kangaskhan ex", 1, null, "164", "me1-164"))
+        assertEquals(4, d.size)
+        assertEquals(3, d.cards.first().count)
+        assertEquals(2, d.owned(d.cards.first(), listOf(k1, k2)))
+        assertEquals(0, d.owned(d.cards.last(), listOf(k1, k2))) // wishlist doesn't count
+        assertEquals(2 to 4, d.progress(listOf(k1, k2)))
+        assertTrue(d.sizeNote()!!.contains("60"))
+        assertEquals(4, d.drawHand(kotlin.random.Random(1)).size) // a 4-card deck deals 4, not 7
+        assertEquals(d, com.splishsplash.toonshelf.collection.DeckList.decode(d.encode()))
+        assertEquals(2, d.minus(kang).cards.first().count)
+    }
+
+    @Test fun binderProgressAndAlbumPages() {
+        val b = Binder(id = 5, name = "Album", columns = 2, rows = 2, pageCount = 3, skipFirstPage = true)
+        val own = k1.copy(binderId = 5)
+        val want = k2.copy(binderId = 5)
+        assertEquals(1 to 2, Folders.progress(b, listOf(own, want)))
+        // Owning the wanted card anywhere counts it as collected, unless the exact variant is tracked.
+        val elsewhere = k2.copy(id = 9, wishlist = false, binderId = null, finish = com.splishsplash.toonshelf.data.CardFinish.HOLO)
+        assertEquals(2 to 2, Folders.progress(b, listOf(own, want, elsewhere)))
+        assertEquals(1 to 2, Folders.progress(b.copy(trackVariants = true), listOf(own, want, elsewhere)))
+        val p = Folders.binderPockets(b, listOf(own, want))
+        assertEquals(12, p.size) // 3 pages of 4
+        assertTrue(p.take(4).all { it == null }) // first page left empty
+        assertEquals(setOf(1L, 2L), p.filterNotNull().map { it.id }.toSet())
+    }
+}

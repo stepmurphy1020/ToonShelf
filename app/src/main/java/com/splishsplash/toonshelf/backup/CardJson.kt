@@ -55,6 +55,8 @@ object CardJson {
         .put("sortOrder", b.sortOrder).put("createdAt", b.createdAt)
         .put("kind", b.kind.name).put("parentId", b.parentId ?: JSONObject.NULL).put("rule", b.rule ?: JSONObject.NULL)
         .put("columns", b.columns).put("rows", b.rows).put("coverCardId", b.coverCardId ?: JSONObject.NULL)
+        .put("icon", b.icon ?: JSONObject.NULL).put("trackProgress", b.trackProgress).put("trackVariants", b.trackVariants)
+        .put("pageCount", b.pageCount ?: JSONObject.NULL).put("skipFirstPage", b.skipFirstPage).put("isPrivate", b.isPrivate)
 
     private fun JSONObject.str(n: String): String? = if (!has(n) || isNull(n)) null else optString(n).ifEmpty { null }
     private fun JSONObject.dbl(n: String): Double? = if (!has(n) || isNull(n)) null else optDouble(n).takeIf { !it.isNaN() }
@@ -84,6 +86,8 @@ object CardJson {
         // Older files have plain binders only.
         kind = BinderKind.fromName(o.str("kind")), parentId = o.lng("parentId"), rule = o.str("rule"),
         columns = o.optInt("columns", 3).coerceIn(1, 6), rows = o.optInt("rows", 3).coerceIn(1, 6), coverCardId = o.lng("coverCardId"),
+        icon = o.str("icon"), trackProgress = o.optBoolean("trackProgress", true), trackVariants = o.optBoolean("trackVariants"),
+        pageCount = o.int("pageCount")?.takeIf { it > 0 }, skipFirstPage = o.optBoolean("skipFirstPage"), isPrivate = o.optBoolean("isPrivate"),
     )
 
     /** Cards and binders from a backup or shared shelf; empty when the file has none. */

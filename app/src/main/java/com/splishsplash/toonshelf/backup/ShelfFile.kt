@@ -34,6 +34,9 @@ object ShelfFile {
         cards: List<com.splishsplash.toonshelf.data.Card> = emptyList(),
         binders: List<com.splishsplash.toonshelf.data.Binder> = emptyList(),
     ): String {
+        val hidden = binders.filter { it.isPrivate }.map { it.id }.toSet()
+        @Suppress("NAME_SHADOWING") val cards = cards.filter { it.binderId == null || it.binderId !in hidden }
+        @Suppress("NAME_SHADOWING") val binders = binders.filter { !it.isPrivate && (it.parentId == null || it.parentId !in hidden) }
         val arr = JSONArray()
         comics.sortedWith(compareBy({ it.addedAt }, { it.id })).forEach { c ->
             val webCover = c.coverUri?.takeIf { it.startsWith("http") } ?: c.coverUrl

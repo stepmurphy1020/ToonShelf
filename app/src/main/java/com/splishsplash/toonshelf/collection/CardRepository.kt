@@ -443,6 +443,7 @@ class CardRepository(
     /** All Pokémon, in National Pokédex order (from PokéAPI, refreshed weekly). */
     suspend fun pokedex(): List<DexEntry> =
         weekly("pokedex.json", "PokéAPI", "https://pokeapi.co/api/v2/pokemon-species?limit=2000")?.let { runCatching { Pokedex.parse(it) }.getOrNull() }.orEmpty()
+            .also { if (it.isNotEmpty()) Pokedex.cached = it }
 
     /** A card from a set's list straight onto your wishlist (or into your collection). */
     suspend fun addFromResult(r: CardResult, wishlist: Boolean): Long {

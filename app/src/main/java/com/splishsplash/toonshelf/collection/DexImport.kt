@@ -12,10 +12,10 @@ import org.json.JSONObject
  */
 object DexImport {
     /** One card on the page: Dex's id for that copy, the card id, its variant badge and its picture. */
-    data class Tile(val entryId: String, val cardId: String, val variant: String?, val image: String?, val folder: String? = null)
+    data class Tile(val entryId: String, val cardId: String, val variant: String?, val image: String?, val folder: String? = null, val wanted: Boolean = false)
 
     /** One card id + finish, with how many copies were on the page. */
-    data class Entry(val cardId: String, val finish: CardFinish, val quantity: Int, val image: String?, val entryIds: List<String>, val folder: String? = null) {
+    data class Entry(val cardId: String, val finish: CardFinish, val quantity: Int, val image: String?, val entryIds: List<String>, val folder: String? = null, val wanted: Boolean = false) {
         /** Dex numbers Japanese sets `jpn_…`; the Pokémon TCG API only has English cards. */
         val japanese: Boolean get() = cardId.startsWith("jpn_")
         val number: String get() = cardId.substringAfterLast('-')
@@ -57,8 +57,44 @@ object DexImport {
     /** Copies are counted by Dex's per-copy id, so a tile seen twice while scrolling counts once. */
     fun group(tiles: List<Tile>): List<Entry> = tiles
         .distinctBy { it.entryId }
-        .groupBy { Triple(it.cardId, finishOf(it.variant), it.folder) }
-        .map { (k, ts) -> Entry(k.first, k.second, ts.size, ts.firstNotNullOfOrNull { it.image }, ts.map { it.entryId }, k.third) }
+        .groupBy { listOf(it.cardId, finishOf(it.variant), it.folder, it.wanted) }
+        .map { (_, ts) -> val t = ts.first(); Entry(t.cardId, finishOf(t.variant), ts.size, ts.firstNotNullOfOrNull { it.image }, ts.map { it.entryId }, t.folder, t.wanted) }
+
+    /** A folder link's Dex type ("deck", "binder", "standard", "smart"…), from its ?type= part. */
+    fun folderType(href: String): String? = Regex("[?&]type=([A-Za-z_]+)").find(href)?.groupValues?.get(1)?.lowercase()
+
+    /** What the folders turn into: cards placed in binders (owned and wanted), and decks. */
+    data class FolderPlan(val tiles: List<Tile>, val decks: List<Pair<String, List<Tile>>>)
+
+    /**
+     * Dex decks become deck lists (your copies stay where they are). Other folders become binders:
+     * your cards go in by their per-copy id, and cards a folder lists that aren't in your collection
+     * come in as wanted cards in that binder. Without shared ids, cards are matched by card instead
+     * and nothing is added as wanted.
+     */
+    fun planFolders(collection: List<Tile>, folders: List<Triple<String, String?, List<Tile>>>): FolderPlan {
+        val decks = folders.filter { it.second == "deck" }.map { it.first to it.third.distinctBy { t -> t.entryId } }
+        val others = folders.filter { it.second != "deck" }
+        val placed = assignFolders(collection, others.map { it.first to it.third })
+        val ids = collection.map { it.entryId }.toSet()
+        val wanted = others.flatMap { (name, _, tiles) ->
+            if (tiles.none { it.entryId in ids }) emptyList()
+            else tiles.filter { it.entryId !in ids }.map { it.copy(folder = name, wanted = true) }
+        }.distinctBy { it.entryId }
+        return FolderPlan(placed + wanted, decks)
+    }
+
+    /** A Dex deck's cards as a deck list: one entry per card, counted by how many times it appears. */
+    fun deckCards(tiles: List<Tile>, found: Map<String, CardResult>, titles: Map<String, Pair<String, String?>>): List<DeckCard> =
+        tiles.groupBy { it.cardId }.map { (id, ts) ->
+            val r = found[id]
+            val t = titles[id]
+            DeckCard(
+                name = r?.name ?: t?.first ?: id, count = ts.size,
+                setName = r?.setName ?: t?.second, number = r?.number ?: id.substringAfterLast('-'),
+                sourceId = r?.sourceId, image = r?.imageUrl ?: ts.firstNotNullOfOrNull { it.image },
+            )
+        }
 
     /** A folder link on the profile ("/users/Name/folders/abc") as a page signed-out visitors can open. */
     fun folderUrl(href: String): String = when {
@@ -172,7 +208,7 @@ object DexImport {
                     notes = "From Dex (${e.cardId})",
                 )
             }
-            CardDraft(card, e.folder ?: binder)
+            CardDraft(if (e.wanted) card.copy(wishlist = true, priceAtAdd = null) else card, e.folder ?: binder)
         }
 
     /**
@@ -183,7 +219,10 @@ object DexImport {
 (function(){
   var seen = window.__toonshelf || (window.__toonshelf = {});
   var links = document.querySelectorAll('a[href^="/cards/"]');
+  var anyId = false;
+  for (var n = 0; n < links.length; n++) { if (links[n].id) { anyId = true; break; } }
   for (var i = 0; i < links.length; i++) {
+    if (anyId && !links[i].id) continue;
     var a = links[i], imgs = a.querySelectorAll('img'), variant = '', image = '';
     for (var j = 0; j < imgs.length; j++) {
       var s = imgs[j].getAttribute('src') || '';
