@@ -538,10 +538,22 @@ private val Scanlines: Brush by lazy {
     ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
 }
 
-/** Green Screen's covers: brightness kept, colour turned to phosphor green. */
-private val PhosphorFilter: ColorFilter by lazy {
-    fun row(k: Float) = floatArrayOf(0.299f * k, 0.587f * k, 0.114f * k, 0f, 0f)
-    ColorFilter.colorMatrix(ColorMatrix(row(0.12f) + row(1.05f) + row(0.4f) + floatArrayOf(0f, 0f, 0f, 1f, 0f)))
+/** How much of the phosphor green goes over Green Screen's covers: 25%, so their real colours still show. */
+const val PHOSPHOR_STRENGTH = 0.25f
+
+/** Green Screen's covers: the original picture blended with a phosphor-green version of it. */
+private val PhosphorFilter: ColorFilter by lazy { ColorFilter.colorMatrix(ColorMatrix(phosphorMatrix(PHOSPHOR_STRENGTH))) }
+
+/** The 4×5 colour matrix: (1 − s) × the original + s × (brightness turned to green). */
+fun phosphorMatrix(s: Float): FloatArray {
+    val lum = floatArrayOf(0.299f, 0.587f, 0.114f)
+    val green = floatArrayOf(0.12f, 1.05f, 0.4f)
+    val m = FloatArray(20)
+    for (r in 0..2) {
+        for (c in 0..2) m[r * 5 + c] = (if (r == c) 1 - s else 0f) + s * green[r] * lum[c]
+    }
+    m[18] = 1f
+    return m
 }
 
 /** Green Screen: darker, tighter scanlines than Retro's. */

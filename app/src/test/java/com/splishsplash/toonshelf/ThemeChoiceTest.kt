@@ -48,6 +48,17 @@ class ThemeChoiceTest {
         }
     }
 
+    @Test fun greenTintKeepsMostOfTheColour() {
+        val m = com.splishsplash.toonshelf.ui.theme.phosphorMatrix(0.25f)
+        // Pure red keeps 75% of its red and picks up a little green.
+        val red = floatArrayOf(m[0], m[5], m[10])
+        assertEquals(0.75f + 0.25f * 0.12f * 0.299f, red[0], 1e-5f)
+        assertEquals(0.25f * 1.05f * 0.299f, red[1], 1e-5f)
+        assertEquals(1f, m[18], 0f)
+        // At full strength red is gone: it's all brightness-as-green.
+        assertEquals(0.12f * 0.299f, com.splishsplash.toonshelf.ui.theme.phosphorMatrix(1f)[0], 1e-5f)
+    }
+
     @Test fun storedNamesRoundTrip() {
         ToonTheme.entries.forEach { assertEquals(it, ToonTheme.fromName(it.name)) }
         assertEquals(ToonTheme.PASTEL_LIGHT, ToonTheme.fromName("garbage"))
