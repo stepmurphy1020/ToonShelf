@@ -1,0 +1,129 @@
+package com.splishsplash.toonshelf.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+class Converters {
+    @TypeConverter
+    fun fromTitles(list: List<String>): String = list.joinToString(SEP)
+
+    @TypeConverter
+    fun toTitles(value: String): List<String> =
+        if (value.isEmpty()) emptyList() else value.split(SEP).filter { it.isNotEmpty() }
+
+    @TypeConverter
+    fun fromType(type: ComicType?): String? = type?.name
+
+    @TypeConverter
+    fun toType(value: String?): ComicType? = ComicType.fromName(value)
+
+    @TypeConverter
+    fun fromKind(kind: MediaKind): String = kind.name
+
+    @TypeConverter
+    fun toKind(value: String?): MediaKind = MediaKind.fromName(value)
+
+    @TypeConverter
+    fun fromStatus(status: ReadStatus): String = status.name
+
+    @TypeConverter
+    fun toStatus(value: String?): ReadStatus = ReadStatus.fromName(value) ?: ReadStatus.READING
+
+    companion object {
+        const val SEP = "\u001F"
+    }
+}
+
+@Dao
+interface ComicDao {
+    @Query("SELECT * FROM comics")
+    fun observeAll(): Flow<List<Comic>>
+
+    @Query("SELECT * FROM comics ORDER BY addedAt, id")
+    suspend fun getAll(): List<Comic>
+
+    @Query("SELECT * FROM comics WHERE id = :id")
+    fun observe(id: Long): Flow<Comic?>
+
+    @Query("SELECT * FROM comics WHERE id = :id")
+    suspend fun get(id: Long): Comic?
+
+    @Insert
+    suspend fun insert(comic: Comic): Long
+
+    @Insert
+    suspend fun insertAll(comics: List<Comic>): List<Long>
+
+    @Update
+    suspend fun update(comic: Comic)
+
+    @Update
+    suspend fun updateAll(comics: List<Comic>)
+
+    @Delete
+    suspend fun delete(comic: Comic)
+
+    @Query("DELETE FROM comics WHERE id IN (:ids)")
+    suspend fun deleteIds(ids: List<Long>)
+}
+
+@Database(entities = [Comic::class], version = 5, exportSchema = false)
+@TypeConverters(Converters::class)
+abstract class ToonDatabase : RoomDatabase() {
+    abstract fun comics(): ComicDao
+
+    companion object {
+        fun create(context: Context): ToonDatabase =
+            Room.databaseBuilder(context, ToonDatabase::class.java, "toonshelf.db")
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                // One database file (no -wal side file), so Android's app backup always copies a complete shelf.
+                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                .build()
+
+        /** v2 adds an id column per extra metadata source; existing rows keep everything. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE comics ADD COLUMN mangadexId TEXT")
+                db.execSQL("ALTER TABLE comics ADD COLUMN mangaUpdatesId INTEGER")
+                db.execSQL("ALTER TABLE comics ADD COLUMN kitsuId TEXT")
+                db.execSQL("ALTER TABLE comics ADD COLUMN malId INTEGER")
+            }
+        }
+
+        /** v3 adds the media kind (every existing row is a comic) and TMDB / TVmaze ids. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE comics ADD COLUMN kind TEXT NOT NULL DEFAULT 'COMIC'")
+                db.execSQL("ALTER TABLE comics ADD COLUMN tmdbId INTEGER")
+                db.execSQL("ALTER TABLE comics ADD COLUMN tvmazeId INTEGER")
+            }
+        }
+
+        /** v4 adds genres and the online cover link (for shared shelves). */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE comics ADD COLUMN coverUrl TEXT")
+                db.execSQL("ALTER TABLE comics ADD COLUMN genres TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** v5 adds minutes per episode, for watch time. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE comics ADD COLUMN episodeMinutes INTEGER")
+            }
+        }
+    }
+}

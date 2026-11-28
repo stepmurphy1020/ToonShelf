@@ -1,0 +1,22 @@
+# Build output
+.gradle/
+build/
+.kotlin/
+captures/
+*.apk
+*.aab
+
+# Machine-specific / IDE
+local.properties
+.idea/
+*.iml
+
+# Signing: the release key lives outside the repo and must never be committed
+*.jks
+*.keystore
+keystore.properties
+
+# Private material kept on the owner's PC only
+docs/private/
+app/src/test/java/com/splishsplash/toonshelf/local/
+app/src/test/resources/local/

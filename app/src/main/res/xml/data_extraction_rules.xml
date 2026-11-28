@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+: what Google backup and phone-to-phone transfer copy.
+  Cloud backup is capped at 25 MB, so it skips downloaded cover files (their web links are in the
+  database and the app falls back to them after a restore). A cable or Wi-Fi transfer to a new phone
+  has no cap, so it copies everything, covers included.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="toonshelf.db" />
+        <include domain="sharedpref" path="app.xml" />
+        <include domain="file" path="friends/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="app.xml" />
+        <include domain="file" path="." />
+    </device-transfer>
+</data-extraction-rules>

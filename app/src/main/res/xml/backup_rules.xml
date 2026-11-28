@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: same as the cloud rules in data_extraction_rules.xml. -->
+<full-backup-content>
+    <include domain="database" path="toonshelf.db" />
+    <include domain="sharedpref" path="app.xml" />
+    <include domain="file" path="friends/" />
+</full-backup-content>

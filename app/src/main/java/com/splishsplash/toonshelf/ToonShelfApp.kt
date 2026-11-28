@@ -1,0 +1,191 @@
+package com.splishsplash.toonshelf
+
+import android.app.Application
+import android.content.Context
+import com.splishsplash.toonshelf.backup.AutoBackup
+import com.splishsplash.toonshelf.backup.FriendStore
+import com.splishsplash.toonshelf.backup.ShelfFile
+import com.splishsplash.toonshelf.data.ComicRepository
+import com.splishsplash.toonshelf.data.ToonDatabase
+import com.splishsplash.toonshelf.data.MetaSource
+import com.splishsplash.toonshelf.online.AniListSource
+import com.splishsplash.toonshelf.online.Enricher
+import com.splishsplash.toonshelf.online.KitsuSource
+import com.splishsplash.toonshelf.online.MangaDexSource
+import com.splishsplash.toonshelf.online.MangaUpdatesSource
+import com.splishsplash.toonshelf.online.MyAnimeListSource
+import com.splishsplash.toonshelf.online.OnlineLookup
+import com.splishsplash.toonshelf.online.TmdbSource
+import com.splishsplash.toonshelf.online.TvMazeSource
+import com.splishsplash.toonshelf.importer.ParseResult
+import com.splishsplash.toonshelf.ui.theme.ThemeChoice
+import com.splishsplash.toonshelf.ui.theme.ToonTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+class ToonShelfApp : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        container.autoBackup.scheduleDaily()
+        container.appScope.launch { container.repository.repairMissingCovers() }
+    }
+}
+
+/** Holds the app's singletons: database, repository, AniList client, enricher, backup. */
+class AppContainer(context: Context) {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val db = ToonDatabase.create(context)
+    val autoBackup: AutoBackup = AutoBackup(context, { repository }) {
+        // The shared shelf file friends follow: your name and your "include reviews" choice.
+        ShelfFile.encode(repository.getAll(), prefs.shareName.ifBlank { "My" }, prefs.shelfOwnerId, prefs.shareReviews)
+    }
+    val repository = ComicRepository(context, db) { autoBackup.scheduleSoon() }
+    val prefs = AppPrefs(context)
+    val lookup = OnlineLookup(
+        listOf(
+            MangaDexSource(), AniListSource(), MangaUpdatesSource(), KitsuSource(),
+            MyAnimeListSource { prefs.malClientId.value }, TmdbSource { prefs.tmdbKey.value }, TvMazeSource(),
+        ),
+        enabled = { prefs.activeSources() },
+    )
+    val enricher = Enricher(repository, lookup, appScope)
+
+    /** Text shared into the app from Notes/Docs, waiting for the Import screen. */
+    private val _sharedText = MutableStateFlow<String?>(null)
+    val sharedText: StateFlow<String?> = _sharedText.asStateFlow()
+    fun offerSharedText(text: String?) { if (!text.isNullOrBlank()) _sharedText.value = text }
+    fun consumeSharedText(): String? = _sharedText.value.also { _sharedText.value = null }
+
+    /** Friends' shelves sent to this phone. */
+    val friends = FriendStore(context)
+
+    /** A friend's shelf that just arrived, for the app to open. */
+    private val _openFriend = MutableStateFlow<String?>(null)
+    val openFriend: StateFlow<String?> = _openFriend.asStateFlow()
+    fun friendOpened() { _openFriend.value = null }
+
+    /** A file opened with ToonShelf: a friend's shelf goes to Friends; anything else to Import. */
+    suspend fun openIncomingFile(text: String) {
+        if (ShelfFile.isShelf(text)) {
+            val shelf = runCatching { friends.add(text) }.getOrNull()
+            if (shelf != null) { _openFriend.value = shelf.ownerId; return }
+        }
+        offerSharedText(text)
+    }
+
+    /** A list fetched from MyAnimeList, waiting for the Import screen's preview. */
+    private val _pendingImport = MutableStateFlow<ParseResult?>(null)
+    val pendingImport: StateFlow<ParseResult?> = _pendingImport.asStateFlow()
+    fun offerImport(result: ParseResult) { _pendingImport.value = result }
+    fun consumeImport(): ParseResult? = _pendingImport.value.also { _pendingImport.value = null }
+}
+
+class AppPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+    private val _dismissedGroups = MutableStateFlow(prefs.getStringSet("dismissedGroups", emptySet())!!.toSet())
+    val dismissedGroups: StateFlow<Set<String>> = _dismissedGroups.asStateFlow()
+
+    private val _theme = MutableStateFlow(
+        ThemeChoice(ToonTheme.fromName(prefs.getString("theme", null)), prefs.getBoolean("matchSystem", true))
+    )
+    /** Theme choice; changes apply immediately and are remembered across launches. */
+    val theme: StateFlow<ThemeChoice> = _theme.asStateFlow()
+
+    fun setTheme(picked: ToonTheme) = saveTheme(_theme.value.copy(picked = picked))
+    fun setMatchSystem(on: Boolean) = saveTheme(_theme.value.copy(matchSystem = on))
+
+    private fun saveTheme(choice: ThemeChoice) {
+        prefs.edit().putString("theme", choice.picked.name).putBoolean("matchSystem", choice.matchSystem).apply()
+        _theme.value = choice
+    }
+
+    /** Sources switched off in Settings; all are on by default (MyAnimeList also needs a Client ID). */
+    private val _disabledSources = MutableStateFlow(
+        prefs.getStringSet("disabledSources", emptySet())!!.mapNotNull { MetaSource.fromName(it) }.toSet()
+    )
+    val disabledSources: StateFlow<Set<MetaSource>> = _disabledSources.asStateFlow()
+
+    private val _malClientId = MutableStateFlow(prefs.getString("malClientId", null))
+    val malClientId: StateFlow<String?> = _malClientId.asStateFlow()
+
+    private val _malUsername = MutableStateFlow(prefs.getString("malUsername", null))
+    val malUsername: StateFlow<String?> = _malUsername.asStateFlow()
+
+    private val _tmdbKey = MutableStateFlow(prefs.getString("tmdbKey", null))
+    val tmdbKey: StateFlow<String?> = _tmdbKey.asStateFlow()
+
+    fun setMalUsername(name: String?) {
+        val v = name?.trim()?.ifEmpty { null }
+        prefs.edit().putString("malUsername", v).apply()
+        _malUsername.value = v
+    }
+
+    fun setTmdbKey(key: String?) {
+        val v = key?.trim()?.ifEmpty { null }
+        prefs.edit().putString("tmdbKey", v).apply()
+        _tmdbKey.value = v
+    }
+
+    fun hasKey(source: MetaSource): Boolean = when (source) {
+        MetaSource.MYANIMELIST -> !_malClientId.value.isNullOrBlank()
+        MetaSource.TMDB -> !_tmdbKey.value.isNullOrBlank()
+        else -> true
+    }
+
+    /** On: reaching the known last chapter / episode marks the entry Completed. Off: ask each time. */
+    private val _autoComplete = MutableStateFlow(prefs.getBoolean("autoComplete", false))
+    val autoComplete: StateFlow<Boolean> = _autoComplete.asStateFlow()
+    fun setAutoComplete(on: Boolean) {
+        prefs.edit().putBoolean("autoComplete", on).apply()
+        _autoComplete.value = on
+    }
+
+    /** This install's id on shared shelves, so a friend's copy is replaced (not duplicated) when you send again. */
+    val shelfOwnerId: String
+        get() = prefs.getString("shelfOwnerId", null) ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("shelfOwnerId", it).apply()
+        }
+
+    var shareName: String
+        get() = prefs.getString("shareName", null).orEmpty()
+        set(v) { prefs.edit().putString("shareName", v.trim()).apply() }
+
+    var shareReviews: Boolean
+        get() = prefs.getBoolean("shareReviews", true)
+        set(v) { prefs.edit().putBoolean("shareReviews", v).apply() }
+
+    /** The last Read/Watch tab, so the app reopens where you left it. */
+    var lastSection: String?
+        get() = prefs.getString("lastSection", null)
+        set(v) { prefs.edit().putString("lastSection", v).apply() }
+
+    fun setSourceEnabled(source: MetaSource, on: Boolean) {
+        val next = if (on) _disabledSources.value - source else _disabledSources.value + source
+        prefs.edit().putStringSet("disabledSources", next.map { it.name }.toSet()).apply()
+        _disabledSources.value = next
+    }
+
+    fun setMalClientId(id: String?) {
+        val v = id?.trim()?.ifEmpty { null }
+        prefs.edit().putString("malClientId", v).apply()
+        _malClientId.value = v
+    }
+
+    /** Lookup order (MangaDex, AniList, MangaUpdates, Kitsu, MyAnimeList, TMDB, TVmaze) minus the ones switched off or missing a key. */
+    fun activeSources(): List<MetaSource> = MetaSource.entries.filter { s -> s !in _disabledSources.value && hasKey(s) }
+
+    fun dismissGroup(signature: String) {
+        val next = _dismissedGroups.value + signature
+        prefs.edit().putStringSet("dismissedGroups", next).apply()
+        _dismissedGroups.value = next
+    }
+}

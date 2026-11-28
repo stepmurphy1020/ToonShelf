@@ -1,0 +1,566 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.splishsplash.toonshelf.ui.settings
+
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.text.format.DateUtils
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.splishsplash.toonshelf.AppContainer
+import com.splishsplash.toonshelf.backup.AutoBackup
+import com.splishsplash.toonshelf.backup.BackupTarget
+import com.splishsplash.toonshelf.backup.TargetState
+import com.splishsplash.toonshelf.backup.BackupJson
+import com.splishsplash.toonshelf.backup.ListText
+import com.splishsplash.toonshelf.data.MediaKind
+import com.splishsplash.toonshelf.data.MetaSource
+import com.splishsplash.toonshelf.data.Section
+import com.splishsplash.toonshelf.online.MalListImport
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import com.splishsplash.toonshelf.data.ReadStatus
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.splishsplash.toonshelf.ui.components.Banner
+import com.splishsplash.toonshelf.ui.components.ButtonKind
+import com.splishsplash.toonshelf.ui.components.ToonButton
+import com.splishsplash.toonshelf.ui.components.ToonCard
+import com.splishsplash.toonshelf.ui.components.hardShadow
+import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
+import com.splishsplash.toonshelf.ui.theme.ToonShelfTheme
+import com.splishsplash.toonshelf.ui.theme.ToonTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class SettingsViewModel(val c: AppContainer) : ViewModel() {
+    val backup = c.autoBackup.state
+    val theme = c.prefs.theme
+    val disabledSources = c.prefs.disabledSources
+    val malClientId = c.prefs.malClientId
+    val malUsername = c.prefs.malUsername
+    val tmdbKey = c.prefs.tmdbKey
+
+    private val _malBusy = MutableStateFlow(false)
+    val malBusy: StateFlow<Boolean> = _malBusy.asStateFlow()
+    private val _malError = MutableStateFlow<String?>(null)
+    val malError: StateFlow<String?> = _malError.asStateFlow()
+
+    /** Fetches the public list and hands it to the Import screen's preview (which opens by itself). */
+    fun importMal(username: String, kind: MediaKind) = viewModelScope.launch {
+        val id = c.prefs.malClientId.value
+        if (id.isNullOrBlank()) { _malError.value = "Add your MyAnimeList Client ID under Online sources first."; return@launch }
+        if (!MalListImport.looksLikeClientId(id)) { _malError.value = MalListImport.BadClientIdException().message; return@launch }
+        c.prefs.setMalUsername(username)
+        _malBusy.value = true; _malError.value = null
+        val r = withContext(Dispatchers.IO) { runCatching { MalListImport.fetch(username, id, kind) } }
+        _malBusy.value = false
+        r.onSuccess { result ->
+            if (result.drafts.isEmpty()) _malError.value = "That list is empty."
+            else c.offerImport(result)
+        }.onFailure { e -> _malError.value = e.message ?: "Couldn't reach MyAnimeList." }
+    }
+}
+
+@Composable
+fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Unit) {
+    val state by vm.backup.collectAsStateWithLifecycle()
+    val choice by vm.theme.collectAsStateWithLifecycle()
+    val disabled by vm.disabledSources.collectAsStateWithLifecycle()
+    val malId by vm.malClientId.collectAsStateWithLifecycle()
+    val malUser by vm.malUsername.collectAsStateWithLifecycle()
+    val tmdbKey by vm.tmdbKey.collectAsStateWithLifecycle()
+    val malBusy by vm.malBusy.collectAsStateWithLifecycle()
+    val autoComplete by vm.c.prefs.autoComplete.collectAsStateWithLifecycle()
+    val malError by vm.malError.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auto = vm.c.autoBackup
+
+    LaunchedEffect(Unit) { auto.refresh() }
+
+    fun keep(t: BackupTarget, uri: android.net.Uri?) {
+        if (uri != null) runCatching { auto.setTarget(t, uri) }
+            .onFailure { Toast.makeText(context, "ToonShelf can't keep writing there. Try another place.", Toast.LENGTH_LONG).show() }
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { keep(BackupTarget.FOLDER, it) }
+    // Google Drive hands out single files, so the Drive backup is one file ToonShelf overwrites.
+    val driveFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { keep(BackupTarget.DRIVE_FILE, it) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val json = BackupJson.encode(vm.c.repository.getAll())
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(json.toByteArray()) } }.isSuccess
+            }
+            Toast.makeText(context, if (ok) "Backup saved" else "Couldn't save the backup", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text("Settings") },
+            )
+        },
+    ) { pad ->
+        Column(
+            Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Appearance
+            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToonTheme.entries.forEach { t ->
+                    ThemePreviewCard(t, selected = choice.picked == t, Modifier.weight(1f)) { vm.c.prefs.setTheme(t) }
+                }
+            }
+            ToonCard {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Match phone light / dark", style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (choice.matchSwitchEnabled) 1f else 0.45f),
+                        )
+                        Text(
+                            if (choice.matchSwitchEnabled) "Pastel follows your phone's dark mode" else "Paper & Ink has one look",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = choice.matchSystem,
+                        onCheckedChange = vm.c.prefs::setMatchSystem,
+                        enabled = choice.matchSwitchEnabled,
+                    )
+                }
+            }
+
+            ToonCard {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mark completed automatically", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (autoComplete) "Reaching the last chapter or episode marks it Completed"
+                            else "Off: you'll be asked when you reach the last chapter or episode",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = autoComplete, onCheckedChange = vm.c.prefs::setAutoComplete)
+                }
+            }
+
+            // Your lists: importing moved here from the Library top bar.
+            Spacer(Modifier.height(4.dp))
+            Text("Your lists", style = MaterialTheme.typography.titleMedium)
+            ToonCard {
+                SettingRow(
+                    title = "Import a list",
+                    subtitle = "Paste or pick a file: your notes list, CSV, JSON backup or a MyAnimeList export",
+                    action = { ToonButton(onClick = onImport, small = true) { Text("Import") } },
+                )
+                Divider()
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("MyAnimeList account", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Pulls your public MyAnimeList list by username into the import preview, so you can switch over. " +
+                            "Needs your Client ID (Online sources below) and your list set to public on MAL.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    var user by remember(malUser) { mutableStateOf(malUser.orEmpty()) }
+                    OutlinedTextField(
+                        value = user, onValueChange = { user = it.trim() },
+                        label = { Text("MyAnimeList username") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ToonButton(
+                            onClick = { vm.importMal(user, MediaKind.ANIME) },
+                            enabled = user.isNotBlank() && !malBusy, small = true, modifier = Modifier.weight(1f),
+                        ) { Text("Import anime") }
+                        ToonButton(
+                            onClick = { vm.importMal(user, MediaKind.COMIC) },
+                            enabled = user.isNotBlank() && !malBusy, small = true, kind = ButtonKind.OUTLINED, modifier = Modifier.weight(1f),
+                        ) { Text("Import manga") }
+                    }
+                    if (malBusy) Text("Fetching your list…", style = MaterialTheme.typography.bodySmall)
+                    malError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                }
+            }
+
+            // Online sources
+            Spacer(Modifier.height(4.dp))
+            Text("Online sources", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Used for covers and alternate titles, tried in this order for each kind. Only the title is sent; nothing about your list leaves the phone.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ToonCard {
+                MetaSource.entries.forEachIndexed { i, src ->
+                    if (i > 0) Divider()
+                    val needsKey = src.needsKey && when (src) {
+                        MetaSource.MYANIMELIST -> malId.isNullOrBlank()
+                        MetaSource.TMDB -> tmdbKey.isNullOrBlank()
+                        else -> false
+                    }
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(src.label, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                sourceNote(src, needsKey), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = src !in disabled && !needsKey, enabled = !needsKey, onCheckedChange = { vm.c.prefs.setSourceEnabled(src, it) })
+                    }
+                    when (src) {
+                        MetaSource.MYANIMELIST -> KeyField(
+                            saved = malId, label = "MyAnimeList Client ID",
+                            help = "Free: on myanimelist.net go to Account Settings › API › Create ID, app type \"other\", for personal use. " +
+                                "Then copy the long Client ID it shows (not your username).",
+                            onSave = vm.c.prefs::setMalClientId,
+                            check = { t ->
+                                when {
+                                    t.equals(malUser, ignoreCase = true) -> "That's your username. The Client ID is the 32-character code on MAL's API page."
+                                    !MalListImport.looksLikeClientId(t) -> "Client IDs are 32 letters and numbers. Check you copied the whole Client ID."
+                                    else -> null
+                                }
+                            },
+                        )
+                        MetaSource.TMDB -> KeyField(
+                            saved = tmdbKey, label = "TMDB API key or read access token",
+                            help = "Free for personal use: make a themoviedb.org account, then Settings › API › request a Developer key.",
+                            onSave = vm.c.prefs::setTmdbKey,
+                        )
+                        else -> Unit
+                    }
+                }
+            }
+
+            // Backup
+            Spacer(Modifier.height(4.dp))
+            Text("Backup", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Keep a copy off this phone so a wipe or a broken phone can't take your shelf. ToonShelf rewrites each place " +
+                    "daily and a minute after you change something. Restore on a new phone with Your lists › Import a list.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (state.permissionLost) Banner(
+                "ToonShelf lost access to a backup place. Pick it again below to keep backing up.",
+                container = MaterialTheme.colorScheme.errorContainer,
+                content = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            ToonCard {
+                BackupTargetRow(
+                    title = "Backup file in Google Drive",
+                    hint = "Recommended. Tap Create, choose Drive in the picker, and save. ToonShelf keeps that one file up to date.",
+                    t = state.of(BackupTarget.DRIVE_FILE),
+                    pickLabel = "Create",
+                    onPick = { driveFilePicker.launch("ToonShelf-backup.json") },
+                    onClear = { auto.clearTarget(BackupTarget.DRIVE_FILE) },
+                )
+                Divider()
+                BackupTargetRow(
+                    title = "Backup folder",
+                    hint = "Writes the backup plus your Read and Watch lists as text. Usually a folder on this phone, so pair it with the Drive file.",
+                    t = state.of(BackupTarget.FOLDER),
+                    pickLabel = "Pick",
+                    onPick = { folderPicker.launch(state.of(BackupTarget.FOLDER).uri) },
+                    onClear = { auto.clearTarget(BackupTarget.FOLDER) },
+                )
+                Divider()
+                SettingRow(
+                    title = "Back up now",
+                    subtitle = "Last backup: " + if (state.lastBackup == 0L) "never" else DateUtils.getRelativeDateTimeString(
+                        context, state.lastBackup, DateUtils.MINUTE_IN_MILLIS, DateUtils.WEEK_IN_MILLIS, 0,
+                    ),
+                    action = {
+                        ToonButton(
+                            onClick = {
+                                scope.launch {
+                                    val r = auto.backupNow()
+                                    Toast.makeText(
+                                        context,
+                                        if (r.isSuccess) "Backed up" else r.exceptionOrNull()?.message ?: "Backup failed",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            enabled = state.anySet,
+                            small = true,
+                        ) { Text("Back up") }
+                    },
+                )
+                Divider()
+                SettingRow(
+                    title = "Google backup",
+                    subtitle = "Android also saves ToonShelf to your Google account when Backup is on (phone Settings › Google › Backup), " +
+                        "and copies everything when you move to a new phone with Google's transfer. A bonus on top of the file above.",
+                    action = {},
+                )
+                Divider()
+                SettingRow(
+                    title = "Send list to Samsung Notes",
+                    subtitle = "Makes a new note with your Read or Watch list",
+                    action = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Section.entries.forEach { sec ->
+                                ToonButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val list = vm.c.repository.getAll().filter { it.kind.section == sec }
+                                            AutoBackup.sendToSamsungNotes(context, ListText.encode(list))
+                                        }
+                                    },
+                                    kind = ButtonKind.OUTLINED, small = true,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                ) { Text(sec.label) }
+                            }
+                        }
+                    },
+                )
+                Divider()
+                SettingRow(
+                    title = "Export backup file",
+                    subtitle = "Save ToonShelf-backup.json anywhere; Import restores it",
+                    action = {
+                        ToonButton(onClick = { exportLauncher.launch("ToonShelf-backup.json") }, kind = ButtonKind.OUTLINED, small = true) { Text("Export") }
+                    },
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Info and covers from MangaDex, AniList, MangaUpdates, Kitsu, MyAnimeList, TMDB and TVmaze. " +
+                    "This product uses the TMDB API but is not endorsed or certified by TMDB. " +
+                    "TVmaze data is CC BY-SA. Covers and posters belong to their creators and publishers.",
+                Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "ToonShelf · SplishSplash Games",
+                Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(title: String, subtitle: String, action: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(8.dp))
+        action()
+    }
+}
+
+@Composable
+private fun Divider() {
+    val s = LocalToonStyle.current
+    HorizontalDivider(thickness = if (s.outline != null) 1.5.dp else 1.dp, color = MaterialTheme.colorScheme.outline)
+}
+
+/** A tappable card showing a tiny Library in theme [t], with a check on the current one. */
+@Composable
+private fun ThemePreviewCard(t: ToonTheme, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val outer = LocalToonStyle.current
+    val shape = RoundedCornerShape(18.dp)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            Surface(
+                onClick = onClick,
+                shape = shape,
+                border = if (selected) androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.primary.let { if (outer.outline != null) outer.ink else it })
+                else outer.outline ?: androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth().aspectRatio(0.62f).hardShadow(shape, outer.smallShadow, outer.ink),
+            ) {
+                ToonShelfTheme(t) { MiniLibrary() }
+            }
+            if (selected) Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Default.Check, "Current theme", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(t.label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+    }
+}
+
+/** A tiny picture of the Library, drawn with the theme's own colors and outlines. */
+@Composable
+private fun MiniLibrary() {
+    val s = LocalToonStyle.current
+    val cs = MaterialTheme.colorScheme
+    val edge = s.fineOutline
+    Column(
+        Modifier.fillMaxSize().background(cs.background).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.width(38.dp).height(6.dp).clip(CircleShape).background(cs.onBackground))
+        Box(
+            Modifier.fillMaxWidth().height(12.dp).clip(CircleShape)
+                .background(if (edge != null) cs.surface else cs.surfaceVariant)
+                .let { m -> edge?.let { m.border(it, CircleShape) } ?: m }
+        )
+        listOf(ReadStatus.READING, ReadStatus.COMPLETED, ReadStatus.ON_HOLD).forEach { st ->
+            val fill = s.rowFill(st, cs.surface, cs.onSurfaceVariant)
+            val rowShape = RoundedCornerShape(6.dp)
+            Row(
+                Modifier.fillMaxWidth().hardShadow(rowShape, if (s.hardShadow > 0.dp) 2.dp else 0.dp, s.ink)
+                    .clip(rowShape).background(fill.container)
+                    .let { m -> edge?.let { m.border(it, rowShape) } ?: m }
+                    .padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.width(12.dp).height(18.dp).clip(RoundedCornerShape(3.dp)).background(cs.surfaceVariant)
+                        .let { m -> edge?.let { m.border(it, RoundedCornerShape(3.dp)) } ?: m }
+                )
+                Spacer(Modifier.width(4.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.fillMaxWidth(0.8f).height(4.dp).clip(CircleShape).background(cs.onSurface))
+                    Box(Modifier.fillMaxWidth(0.5f).height(3.dp).clip(CircleShape).background(s.status.of(st)))
+                }
+                Box(Modifier.size(8.dp).clip(CircleShape).background(s.scorePillContainer).let { m -> edge?.let { m.border(it, CircleShape) } ?: m })
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(4.dp)).background(cs.primary)
+                .let { m -> edge?.let { m.border(it, RoundedCornerShape(4.dp)) } ?: m }
+        )
+    }
+}
+
+private fun sourceNote(src: MetaSource, needsKey: Boolean): String = when (src) {
+    MetaSource.MANGADEX -> "Comics · best for manhwa and manhua · no key needed"
+    MetaSource.ANILIST -> "Comics and anime · no key needed"
+    MetaSource.MANGAUPDATES -> "Comics · huge catalogue, many alternate names · no key needed"
+    MetaSource.KITSU -> "Comics and anime · no key needed"
+    MetaSource.MYANIMELIST -> if (needsKey) "Comics and anime · needs your free Client ID below" else "Comics and anime · official API with your Client ID"
+    MetaSource.TMDB -> if (needsKey) "Shows and movies · needs your free key below" else "Shows and movies"
+    MetaSource.TVMAZE -> "Shows · no key needed"
+}
+
+/** A key / Client ID box with its own Save button and a line on where to get one. */
+@Composable
+private fun KeyField(
+    saved: String?,
+    label: String,
+    help: String,
+    onSave: (String?) -> Unit,
+    /** Returns a warning when the text doesn't look like this kind of key. */
+    check: (String) -> String? = { null },
+) {
+    var text by remember(saved) { mutableStateOf(saved.orEmpty()) }
+    val warning = text.takeIf { it.isNotBlank() }?.let(check)
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it.trim() },
+        label = { Text(label) },
+        singleLine = true,
+        isError = warning != null,
+        supportingText = warning?.let { w -> { Text(w) } },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        trailingIcon = { if (text != saved.orEmpty()) TextButton(onClick = { onSave(text) }) { Text("Save") } },
+    )
+    Text(
+        help,
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+    )
+}
+
+/** One backup place: where it writes, when it last did, and Pick / Change / Stop. */
+@Composable
+private fun BackupTargetRow(title: String, hint: String, t: TargetState, pickLabel: String, onPick: () -> Unit, onClear: () -> Unit) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    when {
+                        t.uri == null -> hint
+                        t.permissionLost -> "Lost access to ${t.name ?: "it"}. Pick it again."
+                        t.error != null -> "${t.name ?: "Set"} · last try failed: ${t.error}"
+                        t.last > 0 -> "${t.name ?: "Set"} · saved " + DateUtils.getRelativeTimeSpanString(t.last)
+                        else -> "${t.name ?: "Set"} · first save coming up"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (t.permissionLost || t.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            ToonButton(onClick = onPick, small = true, kind = if (t.uri == null) ButtonKind.PRIMARY else ButtonKind.OUTLINED) {
+                Text(if (t.uri == null || t.permissionLost) pickLabel else "Change")
+            }
+        }
+        if (t.uri != null) TextButton(onClick = onClear, contentPadding = PaddingValues(0.dp)) { Text("Stop using this") }
+    }
+}
+
+private fun folderLabel(uri: Uri): String =
+    runCatching { DocumentsContract.getTreeDocumentId(uri).substringAfter(':').ifEmpty { "Root" } }.getOrDefault(uri.toString())
