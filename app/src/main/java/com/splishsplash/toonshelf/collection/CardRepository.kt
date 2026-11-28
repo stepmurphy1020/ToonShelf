@@ -1,0 +1,351 @@
+package com.splishsplash.toonshelf.collection
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.splishsplash.toonshelf.ToonShelfApp
+import com.splishsplash.toonshelf.data.Binder
+import com.splishsplash.toonshelf.data.Card
+import com.splishsplash.toonshelf.data.CardFinish
+import com.splishsplash.toonshelf.data.CardGame
+import com.splishsplash.toonshelf.data.ToonDatabase
+import com.splishsplash.toonshelf.online.Http
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/** A database result turned into a card for your collection. Prices are per copy, USD. */
+fun CardResult.toCard(finish: CardFinish, now: Long = System.currentTimeMillis()): Card {
+    val price = priceFor(finish)
+    return Card(
+        game = game, name = name, setName = setName, setCode = setCode, number = number, rarity = rarity,
+        setTotal = setTotal, imageUrl = imageUrl, imageUri = imageUrl, sourceId = sourceId, finish = finish,
+        marketPrice = price, priceAtAdd = price, priceUpdatedAt = if (price != null) now else null,
+        year = year, addedAt = now, updatedAt = now,
+    )
+}
+
+/** Picks the database result for an imported card: same number (and set when known), else same name. */
+fun bestMatch(card: Card, results: List<CardResult>): CardResult? {
+    fun n(s: String?) = s?.lowercase()?.filter { it.isLetterOrDigit() }?.trimStart('0').orEmpty()
+    val byNumber = if (card.number.isNullOrBlank()) results else results.filter { n(it.number) == n(card.number) }
+    val bySet = byNumber.filter { r ->
+        (card.setCode != null && n(r.setCode) == n(card.setCode)) ||
+            (card.setName != null && r.setName?.equals(card.setName, ignoreCase = true) == true)
+    }
+    val pool = bySet.ifEmpty { if (card.setCode == null && card.setName == null) byNumber else emptyList() }
+        .ifEmpty { if (card.number.isNullOrBlank() && card.setName == null) byNumber else emptyList() }
+    return pool.firstOrNull { it.name.equals(card.name, ignoreCase = true) } ?: pool.firstOrNull()
+}
+
+data class LinkProgress(val running: Boolean = false, val done: Int = 0, val total: Int = 0, val matched: Int = 0, val message: String? = null)
+
+class CardRepository(
+    private val context: Context,
+    private val db: ToonDatabase,
+    private val scope: CoroutineScope,
+    private val onChanged: () -> Unit,
+) {
+    private val dao = db.cards()
+    private val imageDir = File(context.filesDir, "cards").apply { mkdirs() }
+    private val prefs = context.getSharedPreferences("cards", Context.MODE_PRIVATE)
+
+    val cards: Flow<List<Card>> = dao.observeAll()
+    val binders: Flow<List<Binder>> = dao.observeBinders()
+    fun observe(id: Long): Flow<Card?> = dao.observe(id)
+    suspend fun get(id: Long) = dao.get(id)
+    suspend fun getAll() = dao.getAll()
+    suspend fun getBinders() = dao.getBinders()
+
+    // ------------------------------------------------------------------ sources
+
+    val onePiece = object : OnePieceCatalog {
+        private val file = File(imageDir, "onepiece-catalog.json")
+        @Volatile private var cached: List<CardResult>? = null
+
+        override fun cards(refreshIfStale: Boolean): List<CardResult> {
+            val stale = !file.exists() || System.currentTimeMillis() - file.lastModified() > TimeUnit.DAYS.toMillis(7)
+            if (refreshIfStale && stale) runCatching { download() }
+            cached?.let { if (!(refreshIfStale && stale)) return it }
+            return (if (file.exists()) OnePieceCards.parse(file.readText(Charsets.UTF_8)) else emptyList()).also { cached = it }
+        }
+
+        /** Sets, starter decks and promos, joined into one list. */
+        private fun download() {
+            val parts = listOf("allSetCards", "allSTCards", "allPromoCards").mapNotNull { p ->
+                Http.fetch("OPTCG API", "https://optcgapi.com/api/$p/")?.trim()?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotBlank() }
+            }
+            if (parts.isEmpty()) throw IOException("OPTCG API unreachable")
+            file.writeText("[" + parts.joinToString(",") + "]", Charsets.UTF_8)
+            cached = null
+        }
+    }
+
+    val sources: Map<CardGame, CardSource> = listOf(PokemonCards(), ScryfallCards(), YgoCards(), OnePieceCards(onePiece)).associateBy { it.game }
+    private val pacing = sources.keys.associateWith { Mutex() to LongArray(1) }
+
+    private suspend fun <T> paced(game: CardGame, block: () -> T): T {
+        val (m, last) = pacing.getValue(game)
+        val gap = sources.getValue(game).minIntervalMs
+        return m.withLock {
+            val wait = last[0] + gap - System.currentTimeMillis()
+            if (wait > 0) delay(wait)
+            try { withContext(Dispatchers.IO) { block() } } finally { last[0] = System.currentTimeMillis() }
+        }
+    }
+
+    suspend fun search(game: CardGame, text: String): List<CardResult> {
+        val src = sources[game] ?: return emptyList()
+        return paced(game) { src.search(text) }
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    /** Adds a card: downloads its image once for sites that ask for that, and fills the set size. */
+    suspend fun add(card: Card): Long {
+        val now = System.currentTimeMillis()
+        val withImage = localizeImage(card)
+        val withTotal = if (withImage.setTotal == null) withImage.copy(setTotal = setTotal(withImage)) else withImage
+        val id = dao.insert(withTotal.copy(id = 0, addedAt = if (card.addedAt > 0) card.addedAt else now, updatedAt = now))
+        onChanged()
+        return id
+    }
+
+    suspend fun update(card: Card) {
+        val old = dao.get(card.id)
+        dao.update(card.copy(updatedAt = System.currentTimeMillis()))
+        if (old != null && old.imageUri != card.imageUri) deleteLocal(old.imageUri)
+        onChanged()
+    }
+
+    suspend fun delete(card: Card) {
+        dao.delete(card)
+        deleteLocal(card.imageUri)
+        onChanged()
+    }
+
+    suspend fun addBinder(name: String, color: Int): Long {
+        val all = dao.getBinders()
+        val id = dao.insertBinder(Binder(name = name.trim(), color = color, sortOrder = (all.maxOfOrNull { it.sortOrder } ?: 0) + 1, createdAt = System.currentTimeMillis()))
+        onChanged()
+        return id
+    }
+
+    suspend fun updateBinder(b: Binder) { dao.updateBinder(b); onChanged() }
+
+    /** Removes the binder; its cards stay in the collection with no binder. */
+    suspend fun deleteBinder(b: Binder) {
+        db.withTransaction { dao.unbind(b.id); dao.deleteBinder(b) }
+        onChanged()
+    }
+
+    /** Imported cards: binders are created (or reused) by name; then they're matched to the databases. */
+    suspend fun importDrafts(drafts: List<CardDraft>): Int {
+        val inserted = db.withTransaction {
+            val byName = dao.getBinders().associateBy { it.name.lowercase() }.toMutableMap()
+            var order = (byName.values.maxOfOrNull { it.sortOrder } ?: 0)
+            val cards = drafts.map { d ->
+                val binderId = d.binderName?.takeIf { it.isNotBlank() }?.let { n ->
+                    byName[n.lowercase()]?.id ?: dao.insertBinder(
+                        Binder(name = n.trim(), color = byName.size % 8, sortOrder = ++order, createdAt = System.currentTimeMillis())
+                    ).also { id -> byName[n.lowercase()] = Binder(id, n.trim()) }
+                }
+                d.card.copy(id = 0, binderId = binderId)
+            }
+            dao.insertAll(cards).size
+        }
+        onChanged()
+        linkInBackground()
+        return inserted
+    }
+
+    /** Restores cards and binders from a ToonShelf backup, skipping ones already here. */
+    suspend fun restore(cards: List<Card>, binders: List<Binder>): Int {
+        val added = db.withTransaction {
+            val existingBinders = dao.getBinders().associateBy { it.name.lowercase() }.toMutableMap()
+            val binderMap = HashMap<Long, Long>()
+            for (b in binders) {
+                val id = existingBinders[b.name.lowercase()]?.id ?: dao.insertBinder(b.copy(id = 0)).also { existingBinders[b.name.lowercase()] = b.copy(id = it) }
+                binderMap[b.id] = id
+            }
+            val have = dao.getAll().map { identity(it) }.toHashSet()
+            val fresh = cards.map { it.copy(id = 0, binderId = it.binderId?.let(binderMap::get)) }.filter { identity(it) !in have }
+            dao.insertAll(fresh).size
+        }
+        onChanged()
+        return added
+    }
+
+    private fun identity(c: Card) = listOf(c.game, c.sourceId ?: (c.name.lowercase() + "|" + c.number), c.finish, c.condition, c.grader, c.grade, c.certNumber, c.binderId, c.wishlist).joinToString("|")
+
+    /** Saves your own photo of a card into app storage. */
+    suspend fun copyPhoto(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = File(imageDir, "photo-" + UUID.randomUUID() + ".jpg")
+            context.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
+            f.absolutePath
+        }.getOrNull()
+    }
+
+    /** A file for the camera to write a new photo into, and its content Uri. */
+    fun newPhotoTarget(): Pair<File, Uri> {
+        val f = File(File(context.cacheDir, "shared").apply { mkdirs() }, "card-" + UUID.randomUUID() + ".jpg")
+        return f to androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", f)
+    }
+
+    fun discardPhoto(path: String?) = deleteLocal(path)
+
+    private fun deleteLocal(path: String?) {
+        if (path != null && path.startsWith(imageDir.absolutePath) && !path.endsWith(".json")) runCatching { File(path).delete() }
+    }
+
+    /** YGOPRODeck asks apps to download images rather than keep loading them; One Piece likewise, to go easy on a small site. */
+    private suspend fun localizeImage(card: Card): Card {
+        val url = card.imageUrl ?: return card
+        if (card.imageUri != null && card.imageUri != url) return card
+        if (card.game != CardGame.YUGIOH && card.game != CardGame.ONE_PIECE) return card
+        val path = withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000; readTimeout = 20_000; setRequestProperty("User-Agent", Http.USER_AGENT)
+                }
+                try {
+                    if (conn.responseCode !in 200..299) return@runCatching null
+                    val f = File(imageDir, UUID.randomUUID().toString() + ".jpg")
+                    conn.inputStream.use { i -> f.outputStream().use { i.copyTo(it) } }
+                    f.absolutePath
+                } finally { conn.disconnect() }
+            }.getOrNull()
+        }
+        return if (path != null) card.copy(imageUri = path) else card
+    }
+
+    /** Cards in a set, for completion. Cached per set; a missing answer just leaves completion unknown. */
+    private suspend fun setTotal(card: Card): Int? {
+        val key = "total.${card.game}.${card.setCode ?: card.setName ?: return null}"
+        prefs.getInt(key, 0).takeIf { it > 0 }?.let { return it }
+        val total = runCatching {
+            when (card.game) {
+                CardGame.MAGIC -> card.setCode?.let { code -> paced(CardGame.MAGIC) { ScryfallCards().setTotal(code) } }
+                CardGame.YUGIOH -> card.setName?.let { name ->
+                    val file = File(imageDir, "ygo-sets.json")
+                    val json = if (file.exists() && System.currentTimeMillis() - file.lastModified() < TimeUnit.DAYS.toMillis(30)) file.readText()
+                    else paced(CardGame.YUGIOH) { Http.fetch("YGOPRODeck", "https://db.ygoprodeck.com/api/v7/cardsets.php") }?.also { file.writeText(it) }
+                    json?.let { YgoCards.parseSetTotals(it)[name] }
+                }
+                else -> null
+            }
+        }.getOrNull()
+        if (total != null) prefs.edit().putInt(key, total).apply()
+        return total
+    }
+
+    // ------------------------------------------------------------------ prices
+
+    /** Refreshes market prices for every card with a database id. Returns how many were updated. */
+    suspend fun refreshPrices(): Int {
+        val all = dao.getAll().filter { it.sourceId != null && sources.containsKey(it.game) }
+        val now = System.currentTimeMillis()
+        val updated = ArrayList<Card>()
+        for ((game, list) in all.groupBy { it.game }) {
+            val found = runCatching { paced(game) { sources.getValue(game).lookup(list.mapNotNull { it.sourceId }.distinct()) } }.getOrElse { continue }
+            for (c in list) {
+                val r = found[c.sourceId] ?: continue
+                val p = r.priceFor(c.finish) ?: continue
+                updated += c.copy(
+                    marketPrice = p, priceUpdatedAt = now,
+                    imageUrl = c.imageUrl ?: r.imageUrl, imageUri = c.imageUri ?: r.imageUrl,
+                    setTotal = c.setTotal ?: r.setTotal,
+                )
+            }
+        }
+        if (updated.isNotEmpty()) dao.updateAll(updated)
+        prefs.edit().putLong("pricesAt", now).apply()
+        return updated.size
+    }
+
+    val pricesUpdatedAt: Long get() = prefs.getLong("pricesAt", 0)
+
+    fun schedulePrices() {
+        val req = PeriodicWorkRequestBuilder<PriceWorker>(1, TimeUnit.DAYS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("card-prices", ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    // ------------------------------------------------------------------ matching imports
+
+    private val _link = MutableStateFlow(LinkProgress())
+    val link: StateFlow<LinkProgress> = _link.asStateFlow()
+
+    /**
+     * Imported cards without a database id get matched by name, number and set, so they gain images
+     * and prices. Cards that don't match stay as entered.
+     */
+    fun linkInBackground() {
+        if (_link.value.running) return
+        scope.launch {
+            val todo = dao.getAll().filter { it.game.hasDatabase && (it.sourceId == null || it.imageUrl == null) }
+            if (todo.isEmpty()) return@launch
+            _link.value = LinkProgress(running = true, total = todo.size)
+            // Magic cards from ManaBox already carry a Scryfall id: one batch call fills them all.
+            val withIds = todo.filter { it.game == CardGame.MAGIC && it.sourceId != null }
+            if (withIds.isNotEmpty()) runCatching {
+                val found = paced(CardGame.MAGIC) { sources.getValue(CardGame.MAGIC).lookup(withIds.mapNotNull { it.sourceId }) }
+                dao.updateAll(withIds.mapNotNull { c -> found[c.sourceId]?.let { r -> fill(c, r) } })
+                _link.value = _link.value.copy(done = withIds.size, matched = withIds.count { found.containsKey(it.sourceId) })
+            }
+            var offline = false
+            for (c in todo - withIds.toSet()) {
+                val results = try { search(c.game, listOfNotNull(c.name, c.number.takeIf { c.game == CardGame.POKEMON }).joinToString(" ")) }
+                catch (e: IOException) { offline = true; break }
+                val r = bestMatch(c, results)
+                if (r != null) dao.update(localizeImage(fill(c, r)))
+                _link.value = _link.value.copy(done = _link.value.done + 1, matched = _link.value.matched + if (r != null) 1 else 0)
+            }
+            onChanged()
+            _link.value = _link.value.copy(running = false, message = if (offline) "Stopped — no connection" else "Matched ${_link.value.matched} of ${_link.value.total} cards")
+        }
+    }
+
+    fun dismissLinkMessage() { if (!_link.value.running) _link.value = LinkProgress() }
+
+    private fun fill(c: Card, r: CardResult): Card {
+        val price = r.priceFor(c.finish)
+        return c.copy(
+            sourceId = r.sourceId, imageUrl = r.imageUrl, imageUri = c.imageUri ?: r.imageUrl,
+            setName = c.setName ?: r.setName, setCode = c.setCode ?: r.setCode, number = c.number ?: r.number,
+            rarity = c.rarity ?: r.rarity, setTotal = c.setTotal ?: r.setTotal, year = c.year ?: r.year,
+            marketPrice = price ?: c.marketPrice, priceAtAdd = c.priceAtAdd ?: price,
+            priceUpdatedAt = if (price != null) System.currentTimeMillis() else c.priceUpdatedAt,
+        )
+    }
+}
+
+class PriceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as ToonShelfApp
+        return runCatching { app.container.cards.refreshPrices() }.fold({ Result.success() }, { Result.retry() })
+    }
+}

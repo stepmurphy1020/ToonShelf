@@ -141,7 +141,7 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
     val driveFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { keep(BackupTarget.DRIVE_FILE, it) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
-            val json = BackupJson.encode(vm.c.repository.getAll())
+            val json = vm.c.fullBackupJson()
             val ok = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(json.toByteArray()) } }.isSuccess
             }
@@ -386,7 +386,9 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
             Text(
                 "Info and covers from MangaDex, AniList, MangaUpdates, Kitsu, MyAnimeList, TMDB and TVmaze. " +
                     "This product uses the TMDB API but is not endorsed or certified by TMDB. " +
-                    "TVmaze data is CC BY-SA. Covers and posters belong to their creators and publishers.",
+                    "TVmaze data is CC BY-SA. Card data and images from Scryfall, the Pokémon TCG API, YGOPRODeck and OPTCG API. " +
+                    "Pokémon, Magic: The Gathering, Yu-Gi-Oh! and One Piece are trademarks of their owners; ToonShelf isn't affiliated with them. " +
+                    "Covers, posters and card images belong to their creators and publishers.",
                 Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

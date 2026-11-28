@@ -33,6 +33,10 @@
   your latest list and stats. Their shelves are read-only and never mix into yours.
 - **Backups you don't have to think about.** A backup file in Google Drive kept up to date, Android's own
   Google backup, and a plain export.
+- **Collection tab for trading cards.** Binders, card search with images and market prices for **Pokémon**, **Magic**,
+  **Yu-Gi-Oh!** and **One Piece**, plus Naruto, sports and anything else by hand with your own photo. Finish, condition,
+  copies, graded slabs (PSA, BGS, CGC…), what you paid, collection value, wishlist and set completion. Import CSV
+  exports from ManaBox, Collectr, CollX, TCGplayer and spreadsheets. Prices refresh daily.
 - **Three themes:** Pastel Light, Pastel Dark and Paper & Ink.
 
 ## Install
@@ -70,6 +74,9 @@ Info and covers come from [MangaDex](https://mangadex.org), [AniList](https://an
 [MangaUpdates](https://www.mangaupdates.com), [Kitsu](https://kitsu.app), [MyAnimeList](https://myanimelist.net),
 [TMDB](https://www.themoviedb.org) and [TVmaze](https://www.tvmaze.com) (TVmaze data is CC BY-SA).
 This product uses the TMDB API but is not endorsed or certified by TMDB.
+Card data and images come from [Scryfall](https://scryfall.com), the [Pokémon TCG API](https://pokemontcg.io),
+[YGOPRODeck](https://ygoprodeck.com) and [OPTCG API](https://optcgapi.com); market prices are estimates from those
+sources. Pokémon, Magic: The Gathering, Yu-Gi-Oh! and One Piece Card Game are trademarks of their respective owners.
 ToonShelf is not affiliated with any of these sites. Covers and posters belong to their creators and publishers.
 
 Paper & Ink uses [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL Open Font License 1.1).

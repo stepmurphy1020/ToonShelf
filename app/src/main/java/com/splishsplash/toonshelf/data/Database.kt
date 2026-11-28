@@ -36,6 +36,30 @@ class Converters {
     fun toKind(value: String?): MediaKind = MediaKind.fromName(value)
 
     @TypeConverter
+    fun fromGame(g: CardGame): String = g.name
+
+    @TypeConverter
+    fun toGame(value: String?): CardGame = CardGame.fromName(value)
+
+    @TypeConverter
+    fun fromFinish(f: CardFinish): String = f.name
+
+    @TypeConverter
+    fun toFinish(value: String?): CardFinish = CardFinish.fromName(value)
+
+    @TypeConverter
+    fun fromCondition(c: CardCondition?): String? = c?.name
+
+    @TypeConverter
+    fun toCondition(value: String?): CardCondition? = CardCondition.fromName(value)
+
+    @TypeConverter
+    fun fromGrader(g: Grader?): String? = g?.name
+
+    @TypeConverter
+    fun toGrader(value: String?): Grader? = Grader.fromName(value)
+
+    @TypeConverter
     fun fromStatus(status: ReadStatus): String = status.name
 
     @TypeConverter
@@ -79,15 +103,16 @@ interface ComicDao {
     suspend fun deleteIds(ids: List<Long>)
 }
 
-@Database(entities = [Comic::class], version = 5, exportSchema = false)
+@Database(entities = [Comic::class, Card::class, Binder::class], version = 6, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class ToonDatabase : RoomDatabase() {
     abstract fun comics(): ComicDao
+    abstract fun cards(): CardDao
 
     companion object {
         fun create(context: Context): ToonDatabase =
             Room.databaseBuilder(context, ToonDatabase::class.java, "toonshelf.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 // One database file (no -wal side file), so Android's app backup always copies a complete shelf.
                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                 .build()
@@ -125,5 +150,76 @@ abstract class ToonDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE comics ADD COLUMN episodeMinutes INTEGER")
             }
         }
+
+        /** v6 adds the card collection: cards and binders (statements copied from Room's generated schema). */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                CARD_TABLES.forEach(db::execSQL)
+            }
+        }
+
+        /** Copied verbatim from Room's generated createAllTables() for schema version 6. */
+        val CARD_TABLES = listOf(
+            "CREATE TABLE IF NOT EXISTS `cards` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `game` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`setName` TEXT, `setCode` TEXT, `number` TEXT, `rarity` TEXT, `setTotal` INTEGER, `imageUrl` TEXT, `imageUri` TEXT, " +
+                "`sourceId` TEXT, `finish` TEXT NOT NULL, `condition` TEXT, `language` TEXT, `quantity` INTEGER NOT NULL, " +
+                "`purchasePrice` REAL, `marketPrice` REAL, `priceUpdatedAt` INTEGER, `priceAtAdd` REAL, `manualValue` REAL, " +
+                "`grader` TEXT, `grade` TEXT, `certNumber` TEXT, `binderId` INTEGER, `wishlist` INTEGER NOT NULL, `year` TEXT, " +
+                "`subject` TEXT, `team` TEXT, `notes` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS `index_cards_binderId` ON `cards` (`binderId`)",
+            "CREATE INDEX IF NOT EXISTS `index_cards_game` ON `cards` (`game`)",
+            "CREATE TABLE IF NOT EXISTS `binders` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                "`color` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+        )
     }
+}
+
+
+@Dao
+interface CardDao {
+    @Query("SELECT * FROM cards")
+    fun observeAll(): Flow<List<Card>>
+
+    @Query("SELECT * FROM cards ORDER BY addedAt, id")
+    suspend fun getAll(): List<Card>
+
+    @Query("SELECT * FROM cards WHERE id = :id")
+    fun observe(id: Long): Flow<Card?>
+
+    @Query("SELECT * FROM cards WHERE id = :id")
+    suspend fun get(id: Long): Card?
+
+    @Insert
+    suspend fun insert(card: Card): Long
+
+    @Insert
+    suspend fun insertAll(cards: List<Card>): List<Long>
+
+    @Update
+    suspend fun update(card: Card)
+
+    @Update
+    suspend fun updateAll(cards: List<Card>)
+
+    @Delete
+    suspend fun delete(card: Card)
+
+    @Query("SELECT * FROM binders ORDER BY sortOrder, id")
+    fun observeBinders(): Flow<List<Binder>>
+
+    @Query("SELECT * FROM binders ORDER BY sortOrder, id")
+    suspend fun getBinders(): List<Binder>
+
+    @Insert
+    suspend fun insertBinder(b: Binder): Long
+
+    @Update
+    suspend fun updateBinder(b: Binder)
+
+    @Delete
+    suspend fun deleteBinder(b: Binder)
+
+    /** Deleting a binder keeps its cards: they move to "No binder". */
+    @Query("UPDATE cards SET binderId = NULL WHERE binderId = :binderId")
+    suspend fun unbind(binderId: Long)
 }

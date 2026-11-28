@@ -114,6 +114,39 @@ object Http {
             conn.disconnect()
         }
     }
+
+    /**
+     * Plain GET/POST for the card databases: the body, or null on 404 and on "no results" 400s
+     * (YGOPRODeck answers an empty search with 400). Throws IOException on other failures.
+     */
+    @Throws(IOException::class)
+    fun fetch(label: String, url: String, method: String = "GET", body: String? = null, headers: Map<String, String> = emptyMap()): String? {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept", "application/json")
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+        }
+        try {
+            body?.let { b -> conn.outputStream.use { it.write(b.toByteArray(Charsets.UTF_8)) } }
+            val code = conn.responseCode
+            if (code == 404) return null
+            if (code == 400) {
+                val err = runCatching { conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } }.getOrNull().orEmpty()
+                if (err.contains("no card", ignoreCase = true) || err.contains("not found", ignoreCase = true)) return null
+            }
+            if (code !in 200..299) throw IOException("$label HTTP $code")
+            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
 }
 
 object OnlineMapping {

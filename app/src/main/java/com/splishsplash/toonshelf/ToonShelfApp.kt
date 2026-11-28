@@ -3,6 +3,8 @@ package com.splishsplash.toonshelf
 import android.app.Application
 import android.content.Context
 import com.splishsplash.toonshelf.backup.AutoBackup
+import com.splishsplash.toonshelf.backup.BackupJson
+import com.splishsplash.toonshelf.collection.CardRepository
 import com.splishsplash.toonshelf.backup.FriendStore
 import com.splishsplash.toonshelf.backup.ShelfFile
 import com.splishsplash.toonshelf.data.ComicRepository
@@ -36,19 +38,29 @@ class ToonShelfApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.autoBackup.scheduleDaily()
+        container.cards.schedulePrices()
         container.appScope.launch { container.repository.repairMissingCovers() }
     }
 }
 
 /** Holds the app's singletons: database, repository, AniList client, enricher, backup. */
 class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db = ToonDatabase.create(context)
-    val autoBackup: AutoBackup = AutoBackup(context, { repository }) {
+    /** Everything: comics, cards and binders, for backups and Export. */
+    suspend fun fullBackupJson(): String =
+        BackupJson.encode(repository.getAll(), cards = cards.getAll(), binders = cards.getBinders())
+
+    val autoBackup: AutoBackup = AutoBackup(context, { repository }, { fullBackupJson() }) {
         // The shared shelf file friends follow: your name and your "include reviews" choice.
-        ShelfFile.encode(repository.getAll(), prefs.shareName.ifBlank { "My" }, prefs.shelfOwnerId, prefs.shareReviews)
+        ShelfFile.encode(
+            repository.getAll(), prefs.shareName.ifBlank { "My" }, prefs.shelfOwnerId, prefs.shareReviews,
+            cards = cards.getAll(), binders = cards.getBinders(),
+        )
     }
     val repository = ComicRepository(context, db) { autoBackup.scheduleSoon() }
+    val cards = CardRepository(context, db, appScope) { autoBackup.scheduleSoon() }
     val prefs = AppPrefs(context)
     val lookup = OnlineLookup(
         listOf(

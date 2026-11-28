@@ -142,7 +142,7 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
     fun stopLookup() = c.enricher.stop()
     fun dismissLookupMessage() = c.enricher.dismissMessage()
 
-    suspend fun backupJson(): String = BackupJson.encode(c.repository.getAll())
+    suspend fun backupJson(): String = c.fullBackupJson()
 
     /** The current tab's list in the notes-app format, for Samsung Notes. */
     suspend fun listText(): String = ListText.encode(c.repository.getAll().filter { it.kind.section == _filter.value.section })

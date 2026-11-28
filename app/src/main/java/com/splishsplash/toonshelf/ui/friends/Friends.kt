@@ -424,7 +424,17 @@ class FriendShelfViewModel(private val c: AppContainer, private val ownerId: Str
 }
 
 @Composable
-fun FriendShelfScreen(vm: FriendShelfViewModel, onBack: () -> Unit, onOpenEntry: (Long) -> Unit, onStats: () -> Unit) {
+fun FriendShelfScreen(
+    vm: FriendShelfViewModel,
+    onBack: () -> Unit,
+    onOpenEntry: (Long) -> Unit,
+    onStats: () -> Unit,
+    collectionVm: com.splishsplash.toonshelf.ui.collection.CollectionViewModel,
+    onOpenBinder: (Long?) -> Unit,
+    onOpenCard: (Long) -> Unit,
+) {
+    var cardsTab by rememberSaveable { mutableStateOf(false) }
+    val theirCards by collectionVm.state.collectAsStateWithLifecycle()
     val shelf by vm.shelf.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -484,12 +494,21 @@ fun FriendShelfScreen(vm: FriendShelfViewModel, onBack: () -> Unit, onOpenEntry:
                         }
                     },
                 )
-                SectionTabs(section, state.sectionTotals, vm::setSection, Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
+                com.splishsplash.toonshelf.ui.components.ShelfTabs(
+                    labels = Section.entries.map { "${it.label} ${state.sectionTotals[it] ?: 0}" } + "Collection ${theirCards.summary.copies}",
+                    selected = if (cardsTab) Section.entries.size else section.ordinal,
+                    onSelect = { i -> if (i == Section.entries.size) cardsTab = true else { cardsTab = false; vm.setSection(Section.entries[i]) } },
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp),
+                )
             }
         },
     ) { pad ->
         if (error) {
             Text("Couldn't open this shelf file.", Modifier.padding(pad).padding(32.dp))
+            return@Scaffold
+        }
+        if (cardsTab) {
+            com.splishsplash.toonshelf.ui.collection.CollectionPane(collectionVm, Modifier.padding(pad), onOpenBinder, onOpenCard)
             return@Scaffold
         }
         LazyColumn(

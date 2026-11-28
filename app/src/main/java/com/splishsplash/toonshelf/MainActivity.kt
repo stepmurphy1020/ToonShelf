@@ -35,6 +35,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.splishsplash.toonshelf.data.MediaKind
+import androidx.compose.runtime.rememberCoroutineScope
+import com.splishsplash.toonshelf.ui.collection.BinderScreen
+import com.splishsplash.toonshelf.ui.collection.CardDetailScreen
+import com.splishsplash.toonshelf.ui.collection.CardEditScreen
+import com.splishsplash.toonshelf.ui.collection.CardEditViewModel
+import com.splishsplash.toonshelf.ui.collection.CardImportScreen
+import com.splishsplash.toonshelf.ui.collection.CardImportViewModel
+import com.splishsplash.toonshelf.ui.collection.CollectionViewModel
 import com.splishsplash.toonshelf.ui.stats.StatsScreen
 import com.splishsplash.toonshelf.ui.stats.StatsViewModel
 import com.splishsplash.toonshelf.ui.friends.FriendEntryScreen
@@ -156,6 +164,11 @@ fun ToonShelfNav() {
                 onStats = { nav.navigate("stats") },
                 friendsVm = containerViewModel { FriendsViewModel(it) },
                 onOpenFriend = { owner -> nav.navigate("friend/$owner") },
+                collectionVm = containerViewModel("collection-me") { CollectionViewModel(it, null) },
+                onOpenBinder = { id -> nav.navigate("binder/${id ?: -1}") },
+                onOpenCard = { id -> nav.navigate("card/$id") },
+                onAddCard = { nav.navigate("card/edit?id=0") },
+                onImportCards = { nav.navigate("cards/import") },
             )
         }
         composable("friend/{owner}", arguments = listOf(navArgument("owner") { type = NavType.StringType })) { entry ->
@@ -165,6 +178,82 @@ fun ToonShelfNav() {
                 onBack = { nav.popBackStack() },
                 onOpenEntry = { id -> nav.navigate("friend/$owner/$id") },
                 onStats = { nav.navigate("stats/$owner") },
+                collectionVm = containerViewModel("collection-$owner") { CollectionViewModel(it, owner) },
+                onOpenBinder = { id -> nav.navigate("friend/$owner/binder/${id ?: -1}") },
+                onOpenCard = { id -> nav.navigate("friend/$owner/card/$id") },
+            )
+        }
+        // ------------------------------------------------------------ card collection
+        composable("binder/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            val id = entry.arguments!!.getLong("id").takeIf { it >= 0 }
+            BinderScreen(
+                vm = containerViewModel("collection-binder-$id") { CollectionViewModel(it, null) },
+                binderId = id,
+                onBack = { nav.popBackStack() },
+                onOpenCard = { cid -> nav.navigate("card/$cid") },
+                onAddCard = { nav.navigate("card/edit?id=0&binder=${id ?: -1}") },
+            )
+        }
+        composable("card/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            val id = entry.arguments!!.getLong("id")
+            val scope = rememberCoroutineScope()
+            CardDetailScreen(
+                vm = containerViewModel("collection-card-$id") { CollectionViewModel(it, null) },
+                cardId = id,
+                onBack = { nav.popBackStack() },
+                onEdit = { cid -> nav.navigate("card/edit?id=$cid") },
+                onDelete = { card -> scope.launch { c.cards.delete(card) }; nav.popBackStack() },
+            )
+        }
+        composable(
+            "card/edit?id={id}&binder={binder}&wish={wish}",
+            arguments = listOf(
+                navArgument("id") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("binder") { type = NavType.LongType; defaultValue = -1L },
+                navArgument("wish") { type = NavType.BoolType; defaultValue = false },
+            ),
+        ) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
+            val binder = entry.arguments?.getLong("binder")?.takeIf { it >= 0 }
+            val wish = entry.arguments?.getBoolean("wish") ?: false
+            CardEditScreen(
+                vm = containerViewModel("card-edit-$id-$binder-$wish") { CardEditViewModel(it, id, binder, wish, null) },
+                onClose = { nav.popBackStack() },
+                onSaved = { saved ->
+                    nav.popBackStack()
+                    if (id == 0L) nav.navigate("card/$saved")
+                },
+            )
+        }
+        composable("cards/import") {
+            CardImportScreen(vm = containerViewModel { CardImportViewModel(it) }, onClose = { nav.popBackStack() })
+        }
+        composable(
+            "friend/{owner}/binder/{id}",
+            arguments = listOf(navArgument("owner") { type = NavType.StringType }, navArgument("id") { type = NavType.LongType }),
+        ) { entry ->
+            val owner = entry.arguments!!.getString("owner")!!
+            val id = entry.arguments!!.getLong("id").takeIf { it >= 0 }
+            BinderScreen(
+                vm = containerViewModel("collection-$owner-binder-$id") { CollectionViewModel(it, owner) },
+                binderId = id,
+                onBack = { nav.popBackStack() },
+                onOpenCard = { cid -> nav.navigate("friend/$owner/card/$cid") },
+                onAddCard = {},
+            )
+        }
+        composable(
+            "friend/{owner}/card/{id}",
+            arguments = listOf(navArgument("owner") { type = NavType.StringType }, navArgument("id") { type = NavType.LongType }),
+        ) { entry ->
+            val owner = entry.arguments!!.getString("owner")!!
+            val id = entry.arguments!!.getLong("id")
+            CardDetailScreen(
+                vm = containerViewModel("collection-$owner-card-$id") { CollectionViewModel(it, owner) },
+                cardId = id,
+                onBack = { nav.popBackStack() },
+                onEdit = {},
+                onDelete = {},
             )
         }
         composable("stats") {

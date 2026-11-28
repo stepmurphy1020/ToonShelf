@@ -1,5 +1,7 @@
 package com.splishsplash.toonshelf.backup
 
+import com.splishsplash.toonshelf.data.Binder
+import com.splishsplash.toonshelf.data.Card
 import com.splishsplash.toonshelf.data.Comic
 import com.splishsplash.toonshelf.data.formatNumber
 import com.splishsplash.toonshelf.importer.NotesListParser
@@ -8,7 +10,12 @@ import org.json.JSONObject
 
 /** Full restore file. SmartParser reads it back through its JSON path. */
 object BackupJson {
-    fun encode(comics: List<Comic>, now: Long = System.currentTimeMillis()): String {
+    fun encode(
+        comics: List<Comic>,
+        now: Long = System.currentTimeMillis(),
+        cards: List<Card> = emptyList(),
+        binders: List<Binder> = emptyList(),
+    ): String {
         val arr = JSONArray()
         comics.sortedWith(compareBy({ it.addedAt }, { it.id })).forEach { c -> arr.put(item(c)) }
         return JSONObject().apply {
@@ -16,6 +23,10 @@ object BackupJson {
             put("version", 1)
             put("exportedAt", now)
             put("comics", arr)
+            if (cards.isNotEmpty() || binders.isNotEmpty()) {
+                put("cards", JSONArray(cards.map(CardJson::item)))
+                put("binders", JSONArray(binders.map(CardJson::binder)))
+            }
         }.toString(2)
     }
 

@@ -13,6 +13,9 @@ data class SharedShelf(
     val ownerName: String,
     val exportedAt: Long,
     val comics: List<Comic>,
+    /** Their card collection (empty for files from before cards existed). */
+    val cards: List<com.splishsplash.toonshelf.data.Card> = emptyList(),
+    val binders: List<com.splishsplash.toonshelf.data.Binder> = emptyList(),
 )
 
 /**
@@ -28,6 +31,8 @@ object ShelfFile {
         ownerId: String,
         includeReviews: Boolean,
         now: Long = System.currentTimeMillis(),
+        cards: List<com.splishsplash.toonshelf.data.Card> = emptyList(),
+        binders: List<com.splishsplash.toonshelf.data.Binder> = emptyList(),
     ): String {
         val arr = JSONArray()
         comics.sortedWith(compareBy({ it.addedAt }, { it.id })).forEach { c ->
@@ -42,6 +47,11 @@ object ShelfFile {
             put("exportedAt", now)
             put("owner", JSONObject().put("id", ownerId).put("name", ownerName))
             put("comics", arr)
+            if (cards.isNotEmpty() || binders.isNotEmpty()) {
+                // Local photos and downloaded images can't travel; friends see the web image.
+                put("cards", JSONArray(cards.map { CardJson.item(CardJson.forSharing(it)) }))
+                put("binders", JSONArray(binders.map(CardJson::binder)))
+            }
         }.toString(2)
     }
 
@@ -62,6 +72,8 @@ object ShelfFile {
             ownerName = owner.optString("name").trim().ifEmpty { "Friend" },
             exportedAt = o.optLong("exportedAt"),
             comics = comics,
+            cards = CardJson.decode(text).first,
+            binders = CardJson.decode(text).second,
         )
     }
 }

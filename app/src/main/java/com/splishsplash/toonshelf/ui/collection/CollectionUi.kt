@@ -1,0 +1,453 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.splishsplash.toonshelf.ui.collection
+
+import android.text.format.DateUtils
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import coil3.compose.AsyncImage
+import com.splishsplash.toonshelf.AppContainer
+import com.splishsplash.toonshelf.collection.BinderSummary
+import com.splishsplash.toonshelf.collection.CardSort
+import com.splishsplash.toonshelf.collection.CollectionSummary
+import com.splishsplash.toonshelf.collection.LinkProgress
+import com.splishsplash.toonshelf.collection.SetProgress
+import com.splishsplash.toonshelf.collection.binderSummaries
+import com.splishsplash.toonshelf.collection.setProgress
+import com.splishsplash.toonshelf.collection.sortCards
+import com.splishsplash.toonshelf.collection.summarize
+import com.splishsplash.toonshelf.data.Binder
+import com.splishsplash.toonshelf.data.Card
+import com.splishsplash.toonshelf.data.CardFinish
+import com.splishsplash.toonshelf.data.CardGame
+import com.splishsplash.toonshelf.data.formatMoney
+import com.splishsplash.toonshelf.ui.components.Banner
+import com.splishsplash.toonshelf.ui.components.ButtonKind
+import com.splishsplash.toonshelf.ui.components.ProgressTrack
+import com.splishsplash.toonshelf.ui.components.SearchPill
+import com.splishsplash.toonshelf.ui.components.Tag
+import com.splishsplash.toonshelf.ui.components.ToonButton
+import com.splishsplash.toonshelf.ui.components.ToonCard
+import com.splishsplash.toonshelf.ui.components.ToonChip
+import com.splishsplash.toonshelf.ui.components.coverModel
+import com.splishsplash.toonshelf.ui.components.initialsOf
+import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
+import com.splishsplash.toonshelf.ui.theme.TabularNums
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** Binder colours (soft, readable behind white text-free tiles). */
+val BinderColors = listOf(
+    Color(0xFF7E6BC4), Color(0xFFE38D84), Color(0xFF4FA593), Color(0xFFE8B04B),
+    Color(0xFF6FA8DC), Color(0xFFE07A8C), Color(0xFF8C9A5B), Color(0xFF5C4A33),
+)
+
+/** A game's accent for image placeholders. */
+fun gameColor(g: CardGame) = when (g) {
+    CardGame.POKEMON -> Color(0xFFF2C94C)
+    CardGame.MAGIC -> Color(0xFF8C7A5B)
+    CardGame.YUGIOH -> Color(0xFFB07A3A)
+    CardGame.ONE_PIECE -> Color(0xFFD9534F)
+    CardGame.NARUTO -> Color(0xFFF0883E)
+    CardGame.SPORTS -> Color(0xFF3D8BFF)
+    CardGame.OTHER -> Color(0xFF9E9E9E)
+}
+
+data class CollectionState(
+    val loaded: Boolean = false,
+    val ownerName: String? = null,
+    val readOnly: Boolean = false,
+    val cards: List<Card> = emptyList(),
+    val binders: List<Binder> = emptyList(),
+    val summary: CollectionSummary = summarize(emptyList()),
+    val binderTiles: List<BinderSummary> = emptyList(),
+    val sets: List<SetProgress> = emptyList(),
+)
+
+/** Your collection (live) or a friend's (from their shared file, read-only). */
+class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : ViewModel() {
+    private val friend = MutableStateFlow<Pair<String, Pair<List<Card>, List<Binder>>>?>(null)
+
+    init {
+        if (ownerId != null) viewModelScope.launch {
+            runCatching { c.friends.syncFollowed(ownerId) }
+            runCatching { c.friends.load(ownerId) }.onSuccess { s -> friend.value = s.ownerName to (s.cards to s.binders) }
+        }
+    }
+
+    private val source: Flow<Triple<String?, List<Card>, List<Binder>>> =
+        if (ownerId == null) combine(c.cards.cards, c.cards.binders) { cs, bs -> Triple(null, cs, bs) }
+        else friend.filterNotNull().map { (name, cb) -> Triple(name, cb.first, cb.second) }
+
+    val state: StateFlow<CollectionState> = source.map { (name, cards, binders) ->
+        CollectionState(
+            loaded = true, ownerName = name, readOnly = ownerId != null, cards = cards, binders = binders,
+            summary = summarize(cards), binderTiles = binderSummaries(cards, binders), sets = setProgress(cards),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CollectionState())
+
+    val link: StateFlow<LinkProgress> = if (ownerId == null) c.cards.link else MutableStateFlow(LinkProgress())
+    val pricesUpdatedAt: Long get() = c.cards.pricesUpdatedAt
+
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing
+    fun refreshPrices(done: (Int) -> Unit) = viewModelScope.launch {
+        _refreshing.value = true
+        val n = runCatching { c.cards.refreshPrices() }.getOrDefault(-1)
+        _refreshing.value = false
+        done(n)
+    }
+
+    fun addBinder(name: String, color: Int) = viewModelScope.launch { c.cards.addBinder(name, color) }
+    fun renameBinder(b: Binder, name: String, color: Int) = viewModelScope.launch { c.cards.updateBinder(b.copy(name = name.trim(), color = color)) }
+    fun deleteBinder(b: Binder) = viewModelScope.launch { c.cards.deleteBinder(b) }
+    fun gotIt(card: Card) = viewModelScope.launch { c.cards.update(card.copy(wishlist = false)) }
+    fun dismissLink() = c.cards.dismissLinkMessage()
+}
+
+// ============================================================================ shared pieces
+
+/** A card picture at the real card ratio (63 × 88 mm), with a game-coloured placeholder. */
+@Composable
+fun CardImage(card: Card, modifier: Modifier = Modifier, corner: Int = 8) = CardImage(card.name, card.game, card.imageUri ?: card.imageUrl, modifier, corner)
+
+@Composable
+fun CardImage(name: String, game: CardGame, image: String?, modifier: Modifier = Modifier, corner: Int = 8) {
+    val s = LocalToonStyle.current
+    val shape = RoundedCornerShape(corner.dp)
+    val tint = gameColor(game)
+    Box(
+        modifier.aspectRatio(63f / 88f).clip(shape)
+            .background(lerp(tint, if (s.isDark) Color(0xFF27222C) else Color.White, 0.7f))
+            .let { m -> s.fineOutline?.let { m.border(it, shape) } ?: m },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(initialsOf(name), color = lerp(tint, Color.Black, 0.35f), fontWeight = FontWeight.Bold)
+        coverModel(image)?.let { AsyncImage(model = it, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+    }
+}
+
+/** "PSA 10", "Foil", "NM", "×3" chips for a card. */
+@Composable
+fun CardBadges(card: Card) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (card.isGraded) Tag("${card.grader?.label} ${card.grade}", MaterialTheme.colorScheme.secondaryContainer)
+        if (card.finish != CardFinish.NORMAL) Tag(card.finish.label, MaterialTheme.colorScheme.primaryContainer)
+        card.condition?.let { Tag(it.short, MaterialTheme.colorScheme.surfaceVariant) }
+        if (card.quantity > 1) Tag("×${card.quantity}", MaterialTheme.colorScheme.tertiaryContainer)
+    }
+}
+
+@Composable
+fun CardRow(card: Card, onClick: () -> Unit, trailing: @Composable () -> Unit = {}) {
+    ToonCard(onClick = onClick) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            CardImage(card, Modifier.width(52.dp), corner = 5)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(card.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(card.game.label, card.setLine).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                CardBadges(card)
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(formatMoney(card.unitValue?.let { it * card.quantity }), style = MaterialTheme.typography.titleSmall.merge(TabularNums))
+                if (card.quantity > 1 && card.unitValue != null) Text(
+                    "${formatMoney(card.unitValue)} each", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                trailing()
+            }
+        }
+    }
+}
+
+// ============================================================================ the tab
+
+enum class CollectionView(val label: String) { BINDERS("Binders"), CARDS("All cards"), SETS("Sets"), WISHLIST("Wishlist") }
+
+/**
+ * The Collection tab (and a friend's collection, read-only): value header, then binders / all cards /
+ * set completion / wishlist.
+ */
+@Composable
+fun CollectionPane(
+    vm: CollectionViewModel,
+    modifier: Modifier = Modifier,
+    onOpenBinder: (Long?) -> Unit,
+    onOpenCard: (Long) -> Unit,
+    onAddCard: () -> Unit = {},
+    onImport: () -> Unit = {},
+) {
+    val st by vm.state.collectAsStateWithLifecycle()
+    val link by vm.link.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var view by rememberSaveable { mutableIntStateOf(0) }
+    var game by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableIntStateOf(0) }
+    var newBinder by remember { mutableStateOf(false) }
+    val selectedGame = game?.let { CardGame.fromName(it) }
+    val shownCards = st.cards.filter { selectedGame == null || it.game == selectedGame }
+
+    LazyColumn(
+        modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "header") { ValueHeader(st, vm, refreshing, onAddCard, onImport, onRefresh = {
+            vm.refreshPrices { n ->
+                Toast.makeText(context, if (n < 0) "Couldn't refresh prices (offline?)" else "Updated $n prices", Toast.LENGTH_SHORT).show()
+            }
+        }) }
+        if (link.running || link.message != null) item(key = "link") {
+            if (link.running) Banner(
+                "Matching imported cards… ${link.done}/${link.total} · ${link.matched} matched",
+                progress = if (link.total > 0) link.done.toFloat() / link.total else 0f,
+            ) else Banner(link.message.orEmpty(), actionLabel = "OK", onAction = vm::dismissLink)
+        }
+        if (st.loaded && st.cards.isEmpty()) {
+            item(key = "empty") {
+                Text(
+                    if (st.readOnly) "${st.ownerName ?: "They"} haven't added any cards yet."
+                    else "No cards yet. Add one by searching Pokémon, Magic, Yu-Gi-Oh! or One Piece, add Naruto, sports or anything else by hand, or import from ManaBox, Collectr, CollX or TCGplayer.",
+                    Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            return@LazyColumn
+        }
+        item(key = "views") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(CollectionView.entries) { v ->
+                    ToonChip(
+                        selected = view == v.ordinal, onClick = { view = v.ordinal },
+                        label = if (v == CollectionView.WISHLIST) "${v.label}  ${st.summary.wishlist}" else v.label,
+                    )
+                }
+            }
+        }
+        if (st.summary.games.size > 1 && view != CollectionView.BINDERS.ordinal) item(key = "games") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { ToonChip(selected = game == null, onClick = { game = null }, label = "All games") }
+                items(st.summary.games) { g -> ToonChip(selected = selectedGame == g, onClick = { game = g.name }, label = g.label) }
+            }
+        }
+        when (CollectionView.entries[view]) {
+            CollectionView.BINDERS -> {
+                items(st.binderTiles.chunked(2), key = { row -> row.joinToString { (it.binder?.id ?: -1).toString() } }) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { t -> BinderTile(t, Modifier.weight(1f)) { onOpenBinder(t.binder?.id) } }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                if (!st.readOnly) item(key = "newBinder") {
+                    ToonButton(onClick = { newBinder = true }, kind = ButtonKind.OUTLINED, modifier = Modifier.fillMaxWidth()) { Text("+ New binder") }
+                }
+            }
+            CollectionView.CARDS -> {
+                item(key = "search") { SearchPill(query, { query = it }, "Search cards, sets, players") }
+                item(key = "sort") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(CardSort.entries) { s -> ToonChip(selected = sort == s.ordinal, onClick = { sort = s.ordinal }, label = s.label) }
+                    }
+                }
+                val q = query.trim().lowercase()
+                val list = sortCards(
+                    shownCards.filter { !it.wishlist }.filter { c ->
+                        q.isEmpty() || listOfNotNull(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year).any { it.lowercase().contains(q) }
+                    },
+                    CardSort.entries[sort],
+                )
+                items(list, key = { it.id }) { c -> CardRow(c, onClick = { onOpenCard(c.id) }) }
+            }
+            CollectionView.SETS -> {
+                val sets = st.sets.filter { selectedGame == null || it.game == selectedGame }
+                if (sets.isEmpty()) item { Text("Cards with a set show their progress here.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(sets, key = { it.game.name + it.setKey }) { s -> SetRow(s) }
+            }
+            CollectionView.WISHLIST -> {
+                val wish = sortCards(shownCards.filter { it.wishlist }, CardSort.VALUE)
+                if (wish.isEmpty()) item {
+                    Text("Nothing on the wishlist. When adding a card, switch on \"On my wishlist\".", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(wish, key = { it.id }) { c ->
+                    CardRow(c, onClick = { onOpenCard(c.id) }) {
+                        if (!st.readOnly) TextButton(onClick = { vm.gotIt(c) }) { Text("Got it") }
+                    }
+                }
+            }
+        }
+    }
+
+    if (newBinder) BinderDialog(null, onDismiss = { newBinder = false }) { name, color -> vm.addBinder(name, color); newBinder = false }
+}
+
+@Composable
+private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, refreshing: Boolean, onAdd: () -> Unit, onImport: () -> Unit, onRefresh: () -> Unit) {
+    val s = st.summary
+    ToonCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (st.readOnly) "${st.ownerName ?: "Their"} collection" else "Collection value", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(formatMoney(s.value), style = MaterialTheme.typography.headlineMedium.merge(TabularNums))
+            Text(
+                buildString {
+                    append("${s.copies} card${if (s.copies == 1) "" else "s"}")
+                    if (s.paid > 0) append(" · paid ${formatMoney(s.paid)}")
+                    if (s.change != 0.0) append(" · ${if (s.change > 0) "+" else "−"}${formatMoney(kotlin.math.abs(s.change))} since added")
+                },
+                style = MaterialTheme.typography.bodySmall.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (s.byGame.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                s.byGame.entries.sortedByDescending { it.value }.forEach { (g, v) ->
+                    Text("${g.label} ${formatMoney(v)}", style = MaterialTheme.typography.labelMedium.merge(TabularNums))
+                }
+            }
+            if (!st.readOnly) {
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToonButton(onClick = onAdd, modifier = Modifier.weight(1f), small = true) { Text("Add card") }
+                    ToonButton(onClick = onImport, kind = ButtonKind.OUTLINED, modifier = Modifier.weight(1f), small = true) { Text("Import") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Prices " + if (vm.pricesUpdatedAt > 0) "updated " + DateUtils.getRelativeTimeSpanString(vm.pricesUpdatedAt) else "update daily",
+                        Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onRefresh, enabled = !refreshing) { Text(if (refreshing) "Refreshing…" else "Refresh now") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BinderTile(t: BinderSummary, modifier: Modifier, onClick: () -> Unit) {
+    val s = LocalToonStyle.current
+    val color = t.binder?.let { BinderColors[it.color.mod(BinderColors.size)] } ?: MaterialTheme.colorScheme.surfaceVariant
+    ToonCard(modifier, onClick = onClick) {
+        Box(Modifier.fillMaxWidth().height(10.dp).background(color))
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                t.cover?.let { CardImage(it, Modifier.width(44.dp), corner = 4) } ?: Box(
+                    Modifier.width(44.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(4.dp)).background(color.copy(alpha = 0.25f))
+                )
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(t.binder?.name ?: "Not in a binder", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("${t.cards} card${if (t.cards == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(formatMoney(t.value), style = MaterialTheme.typography.labelLarge.merge(TabularNums))
+                }
+            }
+        }
+        if (s.outline != null) Spacer(Modifier.height(2.dp))
+    }
+}
+
+@Composable
+private fun SetRow(s: SetProgress) {
+    ToonCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(s.setName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(s.game.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                    if (s.total != null) "${s.owned}/${s.total}" else "${s.owned} cards",
+                    style = MaterialTheme.typography.titleSmall.merge(TabularNums),
+                )
+            }
+            s.fraction?.let { ProgressTrack(it, gameColor(s.game), height = 6.dp) }
+        }
+    }
+}
+
+/** Create or edit a binder: name and colour. */
+@Composable
+fun BinderDialog(binder: Binder?, onDismiss: () -> Unit, onSave: (String, Int) -> Unit) {
+    var name by remember { mutableStateOf(binder?.name.orEmpty()) }
+    var color by remember { mutableIntStateOf(binder?.color ?: 0) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (binder == null) "New binder" else "Edit binder") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, placeholder = { Text("e.g. Charizards, Trade binder") })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BinderColors.forEachIndexed { i, c ->
+                        Surface(
+                            onClick = { color = i }, shape = CircleShape, color = c,
+                            modifier = Modifier.width(28.dp).aspectRatio(1f).let { m ->
+                                if (color == i) m.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else m
+                            },
+                        ) {}
+                    }
+                }
+            }
+        },
+        confirmButton = { ToonButton(onClick = { if (name.isNotBlank()) onSave(name, color) }, enabled = name.isNotBlank(), small = true) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+

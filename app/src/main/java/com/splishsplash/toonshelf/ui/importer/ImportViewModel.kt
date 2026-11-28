@@ -7,6 +7,8 @@ import com.splishsplash.toonshelf.data.Comic
 import com.splishsplash.toonshelf.data.MediaKind
 import com.splishsplash.toonshelf.data.ReadStatus
 import com.splishsplash.toonshelf.importer.ParseResult
+import com.splishsplash.toonshelf.backup.CardJson
+import com.splishsplash.toonshelf.backup.ShelfFile
 import com.splishsplash.toonshelf.importer.withKind
 import com.splishsplash.toonshelf.data.TitleKeys
 import com.splishsplash.toonshelf.data.needsLookup
@@ -37,12 +39,14 @@ data class ImportUi(
     val importKind: MediaKind = MediaKind.COMIC,
     val kindChoosable: Boolean = false,
     val done: String? = null,
+    /** Cards inside a ToonShelf backup being restored. */
+    val cardsInFile: Int = 0,
 ) {
     /** The tab most rows will land on, for the "Reading" vs "Watching" wording. */
     val section get() = importKind.section
     val anyWithoutStatus get() = rows.any { !it.draft.statusSet }
     val droppedCandidates get() = rows.filter { it.droppedHint && !it.draft.statusSet }
-    val toImport get() = rows.count { it.included && (it.isNew || it.changesExisting) }
+    val toImport get() = rows.count { it.included && (it.isNew || it.changesExisting) } + cardsInFile
     val unresolvedScores get() = rows.count { it.included && it.needsScorePick }
 }
 
@@ -101,10 +105,12 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         shelf = c.repository.getAll()
         val kind = _ui.value.importKind
         val rows = withContext(Dispatchers.Default) { ImportPlanner.plan(p.drafts.withKind(kind), shelf) }
-        if (rows.isEmpty()) _ui.update { it.copy(busy = false, error = "No entries found in that list.") }
+        val cardCount = if (p.format == ImportFormat.JSON) CardJson.decode(_ui.value.text).first.size else 0
+        if (rows.isEmpty() && cardCount == 0) _ui.update { it.copy(busy = false, error = "No entries found in that list.") }
         else _ui.update {
             it.copy(
-                busy = false, previewing = true, format = p.format, notes = p.notes, rows = rows,
+                busy = false, previewing = true, format = p.format, rows = rows, cardsInFile = cardCount,
+                notes = p.notes + if (cardCount > 0) listOf("Also restores $cardCount cards and their binders.") else emptyList(),
                 kindChoosable = p.drafts.any { d -> !d.kindSet },
                 // A MAL anime list is all anime: word the preview for watching.
                 importKind = if (p.drafts.isNotEmpty() && p.drafts.all { d -> d.kindSet }) p.drafts.first().comic.kind else kind,
@@ -163,11 +169,20 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         val u = _ui.value
         _ui.update { it.copy(busy = true) }
         val outcome = c.repository.runImport(u.rows, u.defaultStatus)
+        // A ToonShelf backup also carries the card collection.
+        val (cards, binders) = if (u.format == ImportFormat.JSON && !ShelfFile.isShelf(u.text)) CardJson.decode(u.text) else emptyList<com.splishsplash.toonshelf.data.Card>() to emptyList()
+        val restoredCards = if (cards.isNotEmpty() || binders.isNotEmpty()) c.cards.restore(cards, binders) else 0
         if (u.lookupOnline) {
             // Only entries still missing a cover or most of their info get looked up.
             val ids = (outcome.addedIds + outcome.updatedIds).filter { id -> c.repository.get(id)?.needsLookup() == true }
             if (ids.isNotEmpty()) c.enricher.start(ids)
         }
-        _ui.update { it.copy(busy = false, done = "Added ${outcome.addedIds.size} · Updated ${outcome.updatedIds.size}") }
+        _ui.update {
+            it.copy(
+                busy = false,
+                done = "Added ${outcome.addedIds.size} · Updated ${outcome.updatedIds.size}" +
+                    if (restoredCards > 0) " · $restoredCards cards restored" else "",
+            )
+        }
     }
 }

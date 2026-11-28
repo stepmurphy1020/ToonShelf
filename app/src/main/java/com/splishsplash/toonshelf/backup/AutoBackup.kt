@@ -51,6 +51,8 @@ data class BackupState(val targets: Map<BackupTarget, TargetState> = emptyMap())
 class AutoBackup(
     private val context: Context,
     private val repo: () -> ComicRepository,
+    /** The full backup (comics, cards, binders). */
+    private val backupJson: suspend () -> String,
     /** Your shelf in the shared format (name, reviews choice), for [BackupTarget.SHELF_FILE]. */
     private val shelfJson: suspend () -> String,
 ) {
@@ -130,7 +132,7 @@ class AutoBackup(
     suspend fun backupNow(): Result<Unit> = withContext(Dispatchers.IO) {
         if (!anySet) return@withContext Result.failure(IllegalStateException("No backup place picked yet"))
         val comics = repo().getAll()
-        val backup by lazy { BackupJson.encode(comics) }
+        val backup = backupJson()
         var wrote = 0
         var firstError: Throwable? = null
         for (t in BackupTarget.entries) {

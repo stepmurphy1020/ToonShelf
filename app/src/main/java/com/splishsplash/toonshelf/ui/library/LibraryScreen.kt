@@ -95,6 +95,8 @@ import com.splishsplash.toonshelf.ui.components.ScorePill
 import com.splishsplash.toonshelf.ui.components.SearchPill
 import com.splishsplash.toonshelf.ui.components.ShelfTabs
 import com.splishsplash.toonshelf.ui.friends.FriendsPane
+import com.splishsplash.toonshelf.ui.collection.CollectionPane
+import com.splishsplash.toonshelf.ui.collection.CollectionViewModel
 import com.splishsplash.toonshelf.ui.friends.FriendsViewModel
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -122,10 +124,19 @@ fun LibraryScreen(
     onStats: () -> Unit,
     friendsVm: FriendsViewModel,
     onOpenFriend: (String) -> Unit,
+    collectionVm: CollectionViewModel,
+    onOpenBinder: (Long?) -> Unit,
+    onOpenCard: (Long) -> Unit,
+    onAddCard: () -> Unit,
+    onImportCards: () -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val friends by friendsVm.friends.collectAsStateWithLifecycle()
-    var friendsTab by rememberSaveable { mutableStateOf(false) }
+    // 0 = Read/Watch (by section), 1 = Collection, 2 = Friends.
+    var extraTab by rememberSaveable { mutableStateOf(0) }
+    val friendsTab = extraTab == 2
+    val collectionTab = extraTab == 1
+    val collection by collectionVm.state.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val enrich by vm.enrich.collectAsStateWithLifecycle()
     val suggestions by vm.suggestions.collectAsStateWithLifecycle()
@@ -191,8 +202,8 @@ fun LibraryScreen(
                         }
                     },
                     actions = {
-                        if (!searchOpen && !friendsTab) IconButton(onClick = { searchOpen = true }) { Icon(Icons.Default.Search, "Search") }
-                        if (!friendsTab) IconButton(onClick = { sheetOpen = true }) {
+                        if (!searchOpen && extraTab == 0) IconButton(onClick = { searchOpen = true }) { Icon(Icons.Default.Search, "Search") }
+                        if (extraTab == 0) IconButton(onClick = { sheetOpen = true }) {
                             BadgedBox(badge = { if (filter.sheetActive) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
                                 Icon(FilterIcon, "Filter and sort")
                             }
@@ -227,20 +238,30 @@ fun LibraryScreen(
                     },
                 )
                 ShelfTabs(
-                    labels = Section.entries.map { "${it.label}  ${state.sectionTotals[it] ?: 0}" } + "Friends  ${friends.size}",
-                    selected = if (friendsTab) Section.entries.size else section.ordinal,
+                    labels = Section.entries.map { "${it.label} ${state.sectionTotals[it] ?: 0}" } +
+                        "Collection" + "Friends",
+                    selected = when (extraTab) { 1 -> Section.entries.size; 2 -> Section.entries.size + 1; else -> section.ordinal },
                     onSelect = { i ->
-                        if (i == Section.entries.size) { friendsTab = true; if (searchOpen) closeSearch() }
-                        else { friendsTab = false; vm.setSection(Section.entries[i]) }
+                        when (i - Section.entries.size) {
+                            0 -> { extraTab = 1; if (searchOpen) closeSearch() }
+                            1 -> { extraTab = 2; if (searchOpen) closeSearch() }
+                            else -> { extraTab = 0; vm.setSection(Section.entries[i]) }
+                        }
                     },
                     modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp),
                 )
             }
         },
-        floatingActionButton = { AddFab({ onAdd(filter.addKind) }, visible = state.loaded && !friendsTab) },
+        floatingActionButton = {
+            AddFab({ if (collectionTab) onAddCard() else onAdd(filter.addKind) }, visible = state.loaded && !friendsTab, label = if (collectionTab) "Add card" else "Add")
+        },
     ) { pad ->
         if (friendsTab) {
             FriendsPane(friendsVm, onOpenFriend, Modifier.padding(pad))
+            return@Scaffold
+        }
+        if (collectionTab) {
+            CollectionPane(collectionVm, Modifier.padding(pad), onOpenBinder, onOpenCard, onAddCard, onImportCards)
             return@Scaffold
         }
         val sectionEmpty = state.loaded && (state.sectionTotals[section] ?: 0) == 0

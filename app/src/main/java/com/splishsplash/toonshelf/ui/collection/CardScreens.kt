@@ -1,0 +1,677 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.splishsplash.toonshelf.ui.collection
+
+import android.net.Uri
+import android.text.format.DateUtils
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.splishsplash.toonshelf.AppContainer
+import com.splishsplash.toonshelf.collection.CardCsv
+import com.splishsplash.toonshelf.collection.CardImport
+import com.splishsplash.toonshelf.collection.CardResult
+import com.splishsplash.toonshelf.collection.CardSort
+import com.splishsplash.toonshelf.collection.sortCards
+import com.splishsplash.toonshelf.collection.toCard
+import com.splishsplash.toonshelf.data.Binder
+import com.splishsplash.toonshelf.data.Card
+import com.splishsplash.toonshelf.data.CardCondition
+import com.splishsplash.toonshelf.data.CardFinish
+import com.splishsplash.toonshelf.data.CardGame
+import com.splishsplash.toonshelf.data.Grader
+import com.splishsplash.toonshelf.data.formatMoney
+import com.splishsplash.toonshelf.importer.SmartParser
+import com.splishsplash.toonshelf.ui.components.ButtonKind
+import com.splishsplash.toonshelf.ui.components.ToonButton
+import com.splishsplash.toonshelf.ui.components.ToonCard
+import com.splishsplash.toonshelf.ui.components.ToonChip
+import com.splishsplash.toonshelf.ui.theme.TabularNums
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+@Composable
+private fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+    TopAppBar(
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        actions = { actions() },
+    )
+}
+
+// ============================================================================ binder page
+
+/** A binder (or "Not in a binder" when [binderId] is null) laid out as a 3-pocket page. */
+@Composable
+fun BinderScreen(vm: CollectionViewModel, binderId: Long?, onBack: () -> Unit, onOpenCard: (Long) -> Unit, onAddCard: () -> Unit) {
+    val st by vm.state.collectAsStateWithLifecycle()
+    var sort by rememberSaveable { mutableStateOf(CardSort.SET) }
+    var editing by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val binder = st.binders.firstOrNull { it.id == binderId }
+    val cards = sortCards(
+        st.cards.filter { !it.wishlist && (if (binderId == null) it.binderId == null || st.binders.none { b -> b.id == it.binderId } else it.binderId == binderId) },
+        sort,
+    )
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            BackBar(binder?.name ?: "Not in a binder", onBack) {
+                if (!st.readOnly && binder != null) {
+                    IconButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, "Edit binder") }
+                    IconButton(onClick = { deleting = true }) { Icon(Icons.Default.Delete, "Delete binder") }
+                }
+            }
+        },
+    ) { pad ->
+        LazyVerticalGrid(
+            GridCells.Fixed(3), Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(span = { GridItemSpan(3) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${cards.sumOf { it.quantity }} cards · ${formatMoney(cards.sumOf { it.totalValue })}",
+                        style = MaterialTheme.typography.titleSmall.merge(TabularNums),
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(CardSort.entries) { s -> ToonChip(selected = sort == s, onClick = { sort = s }, label = s.label) }
+                    }
+                    if (!st.readOnly) ToonButton(onClick = onAddCard, small = true, kind = ButtonKind.OUTLINED) { Text("+ Add a card here") }
+                }
+            }
+            items(cards, key = { it.id }) { c ->
+                Column(Modifier.fillMaxWidth()) {
+                    Box {
+                        Box(Modifier.fillMaxWidth()) {
+                            CardImage(c, Modifier.fillMaxWidth())
+                        }
+                        androidx.compose.material3.Surface(
+                            onClick = { onOpenCard(c.id) }, color = Color.Transparent, modifier = Modifier.matchParentSize(),
+                        ) {}
+                        if (c.quantity > 1) com.splishsplash.toonshelf.ui.components.Tag(
+                            "×${c.quantity}", MaterialTheme.colorScheme.tertiaryContainer, Modifier.align(Alignment.TopEnd).padding(4.dp),
+                        )
+                        if (c.isGraded) com.splishsplash.toonshelf.ui.components.Tag(
+                            "${c.grader?.label} ${c.grade}", MaterialTheme.colorScheme.secondaryContainer, Modifier.align(Alignment.BottomStart).padding(4.dp),
+                        )
+                    }
+                    Text(c.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(formatMoney(c.unitValue), style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    if (editing && binder != null) BinderDialog(binder, onDismiss = { editing = false }) { n, col -> vm.renameBinder(binder, n, col); editing = false }
+    if (deleting && binder != null) AlertDialog(
+        onDismissRequest = { deleting = false },
+        title = { Text("Delete ${binder.name}?") },
+        text = { Text("The binder goes away; its cards stay in your collection under \"Not in a binder\".") },
+        confirmButton = { ToonButton(onClick = { vm.deleteBinder(binder); deleting = false; onBack() }, small = true) { Text("Delete binder") } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+    )
+}
+
+// ============================================================================ card detail
+
+@Composable
+fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onDelete: (Card) -> Unit) {
+    val st by vm.state.collectAsStateWithLifecycle()
+    val card = st.cards.firstOrNull { it.id == cardId }
+    var confirm by remember { mutableStateOf(false) }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            BackBar(card?.name ?: "", onBack) {
+                if (!st.readOnly && card != null) {
+                    IconButton(onClick = { onEdit(card.id) }) { Icon(Icons.Default.Edit, "Edit") }
+                    IconButton(onClick = { confirm = true }) { Icon(Icons.Default.Delete, "Delete") }
+                }
+            }
+        },
+    ) { pad ->
+        val c = card ?: return@Scaffold
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CardImage(c, Modifier.width(240.dp), corner = 12) }
+            Text(c.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Text(
+                listOfNotNull(c.game.label, c.setLine.ifBlank { null }, c.rarity).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            )
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CardBadges(c) }
+            ToonCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (c.wishlist) "On the wishlist" else "Value", style = MaterialTheme.typography.titleSmall)
+                    @Composable fun line(label: String, value: String) = Row {
+                        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(value, style = MaterialTheme.typography.bodyMedium.merge(TabularNums), fontWeight = FontWeight.SemiBold)
+                    }
+                    c.marketPrice?.let { line("Market price (each)", formatMoney(it)) }
+                    c.manualValue?.let { line("Your value (each)", formatMoney(it)) }
+                    if (c.quantity > 1) line("Copies", "×${c.quantity}")
+                    if (!c.wishlist) line("Total", formatMoney(c.totalValue))
+                    c.purchasePrice?.let { line("Paid (each)", formatMoney(it)) }
+                    if (c.marketPrice != null && c.priceAtAdd != null && c.marketPrice != c.priceAtAdd) {
+                        val d = (c.marketPrice - c.priceAtAdd) * c.quantity
+                        line("Since added", (if (d > 0) "+" else "−") + formatMoney(kotlin.math.abs(d)))
+                    }
+                    c.priceUpdatedAt?.let {
+                        Text("Price updated " + DateUtils.getRelativeTimeSpanString(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (c.isGraded && c.manualValue == null) Text(
+                        "Market prices are for raw (ungraded) copies. Set \"Your value\" for this slab.",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            ToonCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    @Composable fun line(label: String, value: String?) = value?.takeIf { it.isNotBlank() }?.let {
+                        Row { Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(it) }
+                    }
+                    line("Binder", st.binders.firstOrNull { it.id == c.binderId }?.name ?: if (!c.wishlist) "Not in a binder" else null)
+                    line("Finish", c.finish.label)
+                    line("Condition", c.condition?.label)
+                    line("Language", c.language)
+                    if (c.isGraded) line("Graded", "${c.grader?.label} ${c.grade}")
+                    line("Cert number", c.certNumber)
+                    line("Player / character", c.subject)
+                    line("Team", c.team)
+                    line("Year", c.year)
+                    if (c.notes.isNotBlank()) Text(c.notes, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+    if (confirm && card != null) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Delete this card?") },
+        text = { Text("${card.name} (${card.quantity} ${if (card.quantity == 1) "copy" else "copies"}) is removed from your collection.") },
+        confirmButton = { ToonButton(onClick = { confirm = false; onDelete(card) }, small = true) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+    )
+}
+
+// ============================================================================ add / edit
+
+data class CardForm(
+    val id: Long = 0,
+    val game: CardGame = CardGame.POKEMON,
+    val name: String = "",
+    val setName: String = "",
+    val setCode: String = "",
+    val number: String = "",
+    val rarity: String = "",
+    val year: String = "",
+    val subject: String = "",
+    val team: String = "",
+    val finish: CardFinish = CardFinish.NORMAL,
+    /** Finishes the chosen printing comes in (empty for hand-entered cards: all are offered). */
+    val finishes: List<CardFinish> = emptyList(),
+    val condition: CardCondition? = null,
+    val language: String = "",
+    val quantity: Int = 1,
+    val paid: String = "",
+    val myValue: String = "",
+    val graded: Boolean = false,
+    val grader: Grader = Grader.PSA,
+    val grade: String = "",
+    val cert: String = "",
+    val binderId: Long? = null,
+    val wishlist: Boolean = false,
+    val notes: String = "",
+    /** The printing picked from the database (null when entered by hand). */
+    val result: CardResult? = null,
+    val photo: String? = null,
+    val base: Card? = null,
+)
+
+class CardEditViewModel(private val c: AppContainer, private val editId: Long, binder: Long?, wish: Boolean, game: CardGame?) : ViewModel() {
+    private val _form = MutableStateFlow(CardForm(binderId = binder, wishlist = wish, game = game ?: CardGame.fromName(lastGame())))
+    val form: StateFlow<CardForm> = _form.asStateFlow()
+    val binders = c.cards.binders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Search state: null = not searching; results otherwise. */
+    data class Search(val query: String = "", val loading: Boolean = false, val results: List<CardResult> = emptyList(), val error: String? = null)
+    private val _search = MutableStateFlow(Search())
+    val search: StateFlow<Search> = _search.asStateFlow()
+
+    /** True once a printing is picked or "add by hand" chosen (shows the details form). */
+    private val _editing = MutableStateFlow(editId != 0L)
+    val editing: StateFlow<Boolean> = _editing.asStateFlow()
+    private var copiedPhoto: String? = null
+    private var saved = false
+
+    private fun lastGame(): String? = c.appContext.getSharedPreferences("cards", 0).getString("lastGame", null)
+
+    init {
+        if (editId != 0L) viewModelScope.launch {
+            c.cards.get(editId)?.let { k ->
+                _form.value = CardForm(
+                    id = k.id, game = k.game, name = k.name, setName = k.setName.orEmpty(), setCode = k.setCode.orEmpty(),
+                    number = k.number.orEmpty(), rarity = k.rarity.orEmpty(), year = k.year.orEmpty(), subject = k.subject.orEmpty(),
+                    team = k.team.orEmpty(), finish = k.finish, condition = k.condition, language = k.language.orEmpty(),
+                    quantity = k.quantity, paid = k.purchasePrice?.let { "%.2f".format(it) }.orEmpty(),
+                    myValue = k.manualValue?.let { "%.2f".format(it) }.orEmpty(), graded = k.grader != null,
+                    grader = k.grader ?: Grader.PSA, grade = k.grade.orEmpty(), cert = k.certNumber.orEmpty(),
+                    binderId = k.binderId, wishlist = k.wishlist, notes = k.notes, base = k,
+                )
+            }
+        }
+    }
+
+    fun setGame(g: CardGame) {
+        _form.update { it.copy(game = g) }
+        c.appContext.getSharedPreferences("cards", 0).edit().putString("lastGame", g.name).apply()
+        _search.value = Search()
+        if (!g.hasDatabase) handEntry()
+    }
+
+    fun runSearch(q: String) {
+        val g = _form.value.game
+        if (q.isBlank() || !g.hasDatabase) return
+        _search.value = Search(q, loading = true)
+        viewModelScope.launch {
+            val r = runCatching { c.cards.search(g, q) }
+            _search.value = r.fold(
+                { list -> Search(q, results = list, error = if (list.isEmpty()) "Nothing found. Check the spelling, or add it by hand." else null) },
+                { e -> Search(q, error = if (e is IOException) "No connection. You can add it by hand." else "Search failed.") },
+            )
+        }
+    }
+
+    fun pick(r: CardResult) {
+        _form.update {
+            it.copy(
+                result = r, name = r.name, setName = r.setName.orEmpty(), setCode = r.setCode.orEmpty(), number = r.number.orEmpty(),
+                rarity = r.rarity.orEmpty(), year = r.year.orEmpty(), finishes = r.finishes, finish = r.finishes.first(),
+            )
+        }
+        _editing.value = true
+    }
+
+    fun handEntry() { _form.update { it.copy(result = null, finishes = emptyList()) }; _editing.value = true }
+    fun backToSearch() { if (editId == 0L) _editing.value = false }
+    fun update(f: (CardForm) -> CardForm) = _form.update(f)
+
+    fun setPhoto(uri: Uri) = viewModelScope.launch {
+        c.cards.copyPhoto(uri)?.let { p -> copiedPhoto?.let(c.cards::discardPhoto); copiedPhoto = p; _form.update { it.copy(photo = p) } }
+    }
+
+    /** Saves; returns the card id. */
+    suspend fun save(): Long? {
+        val f = _form.value
+        if (f.name.isBlank()) return null
+        val now = System.currentTimeMillis()
+        val fromDb = f.result?.toCard(f.finish, now)
+        val base = f.base ?: fromDb ?: Card(game = f.game, name = f.name, addedAt = now)
+        val card = base.copy(
+            game = f.game, name = f.name.trim(),
+            setName = f.setName.trim().ifEmpty { null }, setCode = f.setCode.trim().ifEmpty { null }?.uppercase(),
+            number = f.number.trim().ifEmpty { null }, rarity = f.rarity.trim().ifEmpty { null },
+            year = f.year.trim().ifEmpty { null }, subject = f.subject.trim().ifEmpty { null }, team = f.team.trim().ifEmpty { null },
+            finish = f.finish, condition = f.condition, language = f.language.trim().ifEmpty { null }, quantity = f.quantity.coerceAtLeast(1),
+            purchasePrice = CardCsv.money(f.paid), manualValue = CardCsv.money(f.myValue),
+            grader = if (f.graded) f.grader else null, grade = if (f.graded) f.grade.trim().ifEmpty { null } else null,
+            certNumber = if (f.graded) f.cert.trim().ifEmpty { null } else null,
+            binderId = if (f.wishlist) null else f.binderId, wishlist = f.wishlist, notes = f.notes.trim(),
+            imageUri = f.photo ?: base.imageUri,
+            // A different finish on an existing card: its market price follows the finish.
+            marketPrice = if (f.base != null && f.base.finish != f.finish) null else base.marketPrice,
+        )
+        saved = true
+        return if (f.id == 0L) c.cards.add(card) else { c.cards.update(card); f.id }
+    }
+
+    suspend fun delete(card: Card) = c.cards.delete(card)
+
+    override fun onCleared() { if (!saved) copiedPhoto?.let(c.cards::discardPhoto) }
+}
+
+/**
+ * Add a card: pick the game, search its database and tap the printing — or add it by hand (Naruto,
+ * sports, anything else) with your own photo. Then copies, finish, condition, grade, binder.
+ */
+@Composable
+fun CardEditScreen(vm: CardEditViewModel, onClose: () -> Unit, onSaved: (Long) -> Unit) {
+    val f by vm.form.collectAsStateWithLifecycle()
+    val editing by vm.editing.collectAsStateWithLifecycle()
+    val search by vm.search.collectAsStateWithLifecycle()
+    val binders by vm.binders.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            BackBar(if (f.id != 0L) "Edit card" else if (editing) "Card details" else "Add a card", onBack = { if (editing && f.id == 0L) vm.backToSearch() else onClose() }) {
+                if (editing) ToonButton(
+                    onClick = { scope.launch { vm.save()?.let(onSaved) } }, enabled = f.name.isNotBlank(), small = true,
+                    modifier = Modifier.padding(end = 8.dp),
+                ) { Text("Save") }
+            }
+        },
+    ) { pad ->
+        if (!editing) SearchStep(f, search, vm, Modifier.padding(pad))
+        else DetailsForm(f, binders, vm, Modifier.padding(pad))
+    }
+}
+
+@Composable
+private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEditViewModel, modifier: Modifier) {
+    var q by rememberSaveable { mutableStateOf("") }
+    LazyVerticalGrid(
+        GridCells.Fixed(3), modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(span = { GridItemSpan(3) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CardGame.entries.forEach { g -> ToonChip(selected = f.game == g, onClick = { vm.setGame(g) }, label = g.label) }
+                }
+                if (f.game.hasDatabase) {
+                    OutlinedTextField(
+                        q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape,
+                        placeholder = {
+                            Text(when (f.game) {
+                                CardGame.POKEMON -> "Card name, e.g. Charizard 4/102"
+                                CardGame.ONE_PIECE -> "Card name or number, e.g. OP01-001"
+                                else -> "Card name"
+                            })
+                        },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { vm.runSearch(q) }),
+                    )
+                    TextButton(onClick = vm::handEntry) { Text("Can't find it? Add by hand") }
+                } else {
+                    Text("${f.game.label} cards have no free public database, so they're added by hand with your own photo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (search.loading) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                search.error?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        items(search.results, key = { it.sourceId }) { r ->
+            Column(Modifier.fillMaxWidth()) {
+                Box {
+                    CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth())
+                    androidx.compose.material3.Surface(onClick = { vm.pick(r) }, color = Color.Transparent, modifier = Modifier.matchParentSize()) {}
+                }
+                Text(r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(r.setCode ?: r.setName, r.number?.let { if (r.setTotal != null && it.all(Char::isDigit)) "$it/${r.setTotal}" else it }).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(formatMoney(r.prices.values.filterNotNull().minOrNull()), style = MaterialTheme.typography.labelSmall.merge(TabularNums))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailsForm(f: CardForm, binders: List<Binder>, vm: CardEditViewModel, modifier: Modifier) {
+    val context = LocalContext.current
+    var binderMenu by remember { mutableStateOf(false) }
+    var cameraFile by remember { mutableStateOf<Pair<java.io.File, Uri>?>(null) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::setPhoto) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val t = cameraFile
+        if (ok && t != null) vm.setPhoto(t.second)
+    }
+    val manual = f.result == null
+    Column(
+        modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            CardImage(f.name.ifBlank { "?" }, f.game, f.photo ?: f.result?.imageUrl ?: f.base?.imageUri, Modifier.width(110.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(f.game.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                f.result?.let { r -> r.prices[f.finish]?.let { Text("Market ${formatMoney(it)}", style = MaterialTheme.typography.titleSmall.merge(TabularNums)) } }
+                ToonButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, small = true, kind = ButtonKind.OUTLINED) {
+                    Text(if (manual) "Photo from gallery" else "Use my photo")
+                }
+                ToonButton(onClick = {
+                    val target = (context.applicationContext as com.splishsplash.toonshelf.ToonShelfApp).container.cards.newPhotoTarget()
+                    cameraFile = target
+                    runCatching { camera.launch(target.second) }.onFailure { Toast.makeText(context, "No camera app found", Toast.LENGTH_SHORT).show() }
+                }, small = true, kind = ButtonKind.OUTLINED) { Text("Take a photo") }
+            }
+        }
+        @Composable fun field(label: String, value: String, keyboard: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit) =
+            OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard))
+        field("Card name", f.name) { v -> vm.update { it.copy(name = v) } }
+        if (manual) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { field("Set", f.setName) { v -> vm.update { it.copy(setName = v) } } }
+                Box(Modifier.weight(0.6f)) { field("Number", f.number) { v -> vm.update { it.copy(number = v) } } }
+            }
+            if (f.game == CardGame.SPORTS || f.game == CardGame.OTHER || f.game == CardGame.NARUTO) {
+                field(if (f.game == CardGame.SPORTS) "Player" else "Character", f.subject) { v -> vm.update { it.copy(subject = v) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(0.6f)) { field("Year", f.year, KeyboardType.Number) { v -> vm.update { it.copy(year = v) } } }
+                    if (f.game == CardGame.SPORTS) Box(Modifier.weight(1f)) { field("Team", f.team) { v -> vm.update { it.copy(team = v) } } }
+                }
+            }
+            field("Rarity / parallel", f.rarity) { v -> vm.update { it.copy(rarity = v) } }
+        } else {
+            Text(listOfNotNull(f.setName.ifBlank { null }, f.number.ifBlank { null }, f.rarity.ifBlank { null }).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        Text("Finish", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            f.finishes.ifEmpty { CardFinish.entries }.forEach { fin -> ToonChip(selected = f.finish == fin, onClick = { vm.update { it.copy(finish = fin) } }, label = fin.label) }
+        }
+        Text("Condition (optional)", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            CardCondition.entries.forEach { cnd ->
+                ToonChip(selected = f.condition == cnd, onClick = { vm.update { it.copy(condition = if (it.condition == cnd) null else cnd) } }, label = cnd.short)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Copies", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            ToonButton(onClick = { vm.update { it.copy(quantity = (it.quantity - 1).coerceAtLeast(1)) } }, small = true, kind = ButtonKind.OUTLINED, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) { Text("−") }
+            Text("${f.quantity}", style = MaterialTheme.typography.titleMedium.merge(TabularNums))
+            ToonButton(onClick = { vm.update { it.copy(quantity = it.quantity + 1) } }, small = true, kind = ButtonKind.OUTLINED, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) { Text("+") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) { field("Paid each ($)", f.paid, KeyboardType.Decimal) { v -> vm.update { it.copy(paid = v) } } }
+            Box(Modifier.weight(1f)) { field("Your value each ($)", f.myValue, KeyboardType.Decimal) { v -> vm.update { it.copy(myValue = v) } } }
+        }
+        Text("\"Your value\" overrides the market price — handy for slabs and sports cards.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Graded (PSA, BGS, CGC…)", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Switch(checked = f.graded, onCheckedChange = { on -> vm.update { it.copy(graded = on) } })
+        }
+        if (f.graded) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Grader.entries.forEach { g -> ToonChip(selected = f.grader == g, onClick = { vm.update { it.copy(grader = g) } }, label = g.label) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(0.6f)) { field("Grade", f.grade, KeyboardType.Decimal) { v -> vm.update { it.copy(grade = v) } } }
+                Box(Modifier.weight(1f)) { field("Cert number", f.cert, KeyboardType.Number) { v -> vm.update { it.copy(cert = v) } } }
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("On my wishlist (don't own it yet)", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Switch(checked = f.wishlist, onCheckedChange = { on -> vm.update { it.copy(wishlist = on) } })
+        }
+        if (!f.wishlist) Box {
+            ToonButton(onClick = { binderMenu = true }, kind = ButtonKind.OUTLINED, small = true) {
+                Text("Binder: " + (binders.firstOrNull { it.id == f.binderId }?.name ?: "none"))
+            }
+            DropdownMenu(expanded = binderMenu, onDismissRequest = { binderMenu = false }) {
+                DropdownMenuItem(text = { Text("No binder") }, onClick = { vm.update { it.copy(binderId = null) }; binderMenu = false })
+                binders.forEach { b -> DropdownMenuItem(text = { Text(b.name) }, onClick = { vm.update { it.copy(binderId = b.id) }; binderMenu = false }) }
+            }
+        }
+        field("Language", f.language) { v -> vm.update { it.copy(language = v) } }
+        OutlinedTextField(f.notes, { v -> vm.update { it.copy(notes = v) } }, Modifier.fillMaxWidth(), label = { Text("Notes") }, minLines = 2)
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ============================================================================ import
+
+class CardImportViewModel(private val c: AppContainer) : ViewModel() {
+    data class Ui(val result: CardImport? = null, val game: CardGame = CardGame.POKEMON, val busy: Boolean = false, val done: String? = null, val error: String? = null)
+    private val _ui = MutableStateFlow(Ui())
+    val ui: StateFlow<Ui> = _ui.asStateFlow()
+    private var text: String = ""
+
+    fun load(read: () -> ByteArray) = viewModelScope.launch {
+        _ui.update { it.copy(busy = true, error = null) }
+        val t = withContext(Dispatchers.IO) { runCatching { SmartParser.decode(read()) }.getOrNull() }
+        if (t == null) { _ui.update { it.copy(busy = false, error = "Couldn't read that file") }; return@launch }
+        text = t
+        reparse()
+    }
+
+    fun setGame(g: CardGame) { _ui.update { it.copy(game = g) }; if (text.isNotEmpty()) reparse() }
+
+    private fun reparse() = viewModelScope.launch {
+        val r = withContext(Dispatchers.Default) { CardCsv.parse(text, _ui.value.game) }
+        _ui.update { it.copy(busy = false, result = r, error = if (r.drafts.isEmpty()) r.notes.firstOrNull() ?: "No cards found in that file." else null) }
+    }
+
+    fun import() = viewModelScope.launch {
+        val r = _ui.value.result ?: return@launch
+        _ui.update { it.copy(busy = true) }
+        val n = c.cards.importDrafts(r.drafts)
+        _ui.update { it.copy(busy = false, done = "Imported $n cards. Matching them to the card databases in the background.") }
+    }
+}
+
+@Composable
+fun CardImportScreen(vm: CardImportViewModel, onClose: () -> Unit) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.load { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
+    }
+    LaunchedEffect(ui.done) { ui.done?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); onClose() } }
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackBar("Import cards", onClose) }) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                ToonCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("From another app", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Export your collection as a CSV file from ManaBox, Collectr, CollX, TCGplayer, Dragon Shield or a spreadsheet, then pick it here. " +
+                                "Columns are matched by name; binders, lists and portfolios become binders.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        ToonButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Choose CSV file") }
+                    }
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Game for rows that don't say", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CardGame.entries.forEach { g -> ToonChip(selected = ui.game == g, onClick = { vm.setGame(g) }, label = g.label) }
+                    }
+                }
+            }
+            if (ui.busy) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+            ui.error?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error) } }
+            ui.result?.takeIf { it.drafts.isNotEmpty() }?.let { r ->
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val binders = r.drafts.mapNotNull { it.binderName }.distinct()
+                        Text("${r.drafts.sumOf { it.card.quantity }} cards (${r.drafts.size} lines) · looks like ${r.app}", style = MaterialTheme.typography.titleSmall)
+                        if (binders.isNotEmpty()) Text("Binders: ${binders.take(8).joinToString()}${if (binders.size > 8) "…" else ""}", style = MaterialTheme.typography.bodySmall)
+                        r.notes.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+                items(r.drafts.take(60)) { d -> CardRow(d.card, onClick = {}) }
+                if (r.drafts.size > 60) item { Text("…and ${r.drafts.size - 60} more", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item {
+                    ToonButton(onClick = vm::import, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) { Text("Import ${r.drafts.sumOf { it.card.quantity }} cards") }
+                }
+            }
+        }
+    }
+}
+
