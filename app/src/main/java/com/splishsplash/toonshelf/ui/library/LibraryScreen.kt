@@ -150,6 +150,8 @@ fun LibraryScreen(
     onScanCards: () -> Unit = {},
     onExpansions: () -> Unit = {},
     onPokedex: () -> Unit = {},
+    onSearchCards: () -> Unit = {},
+    onAddCardByHand: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val friends by friendsVm.friends.collectAsStateWithLifecycle()
@@ -228,6 +230,8 @@ fun LibraryScreen(
                     },
                     actions = {
                         if (!searchOpen && extraTab == 0) IconButton(onClick = { searchOpen = true }) { Icon(Icons.Default.Search, "Search") }
+                        // Collection: search your cards or the card databases, on its own screen.
+                        if (collectionTab) IconButton(onClick = onSearchCards) { Icon(Icons.Default.Search, "Search cards") }
                         if (!searchOpen && extraTab == 0) IconButton(onClick = { vm.setPosterView(!posters) }) {
                             Icon(if (posters) ShelfIcons.Sets else ShelfIcons.Grid, if (posters) "Show as a list" else "Show as posters")
                         }
@@ -241,7 +245,7 @@ fun LibraryScreen(
                             var addMenu by remember { mutableStateOf(false) }
                             AddButton(onClick = { if (collectionTab) addMenu = true else onAdd(filter.addKind) }, label = if (collectionTab) "Add cards" else "Add a title")
                             DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                                DropdownMenuItem(text = { Text("Search and add a card") }, leadingIcon = { Icon(ShelfIcons.Plus, null) }, onClick = { addMenu = false; onAddCard() })
+                                DropdownMenuItem(text = { Text("Add by hand") }, leadingIcon = { Icon(ShelfIcons.Plus, null) }, onClick = { addMenu = false; onAddCardByHand() })
                                 DropdownMenuItem(text = { Text("Scan cards") }, leadingIcon = { Icon(ShelfIcons.Scan, null) }, onClick = { addMenu = false; onScanCards() })
                                 DropdownMenuItem(text = { Text("Import cards") }, leadingIcon = { Icon(ShelfIcons.Import, null) }, onClick = { addMenu = false; onImportCards() })
                             }

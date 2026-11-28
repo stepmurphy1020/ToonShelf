@@ -75,6 +75,8 @@ import com.splishsplash.toonshelf.ui.collection.SetScreen
 import com.splishsplash.toonshelf.ui.collection.SetViewModel
 import com.splishsplash.toonshelf.ui.collection.PokedexScreen
 import com.splishsplash.toonshelf.ui.collection.PokedexViewModel
+import com.splishsplash.toonshelf.ui.collection.CardSearchScreen
+import com.splishsplash.toonshelf.ui.collection.CardSearchViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -181,6 +183,13 @@ fun ToonShelfNav() {
                 onImportCards = { nav.navigate("cards/import") },
                 onScanCards = { nav.navigate("card/scan") },
                 onExpansions = { nav.navigate("expansions") },
+                onSearchCards = { nav.navigate("cards/search") },
+                onAddCardByHand = {
+                    // Straight to the details form: an empty card in the game you collect.
+                    c.cards.offerScan(com.splishsplash.toonshelf.collection.PendingScan.Draft(
+                        com.splishsplash.toonshelf.data.Card(game = c.prefs.gamesShown().first(), name = "")))
+                    nav.navigate("card/edit?id=0")
+                },
                 onPokedex = { nav.navigate("pokedex") },
             )
         }
@@ -271,6 +280,14 @@ fun ToonShelfNav() {
             val id = entry.arguments!!.getString("id")!!
             SetScreen(
                 vm = containerViewModel("set-${g.name}-$id") { SetViewModel(it, g, id) },
+                onBack = { nav.popBackStack() },
+                onOpenCard = { cid -> nav.navigate("card/$cid") },
+                onAddPicked = { nav.navigate("card/edit?id=0") },
+            )
+        }
+        composable("cards/search") {
+            CardSearchScreen(
+                vm = containerViewModel { CardSearchViewModel(it) },
                 onBack = { nav.popBackStack() },
                 onOpenCard = { cid -> nav.navigate("card/$cid") },
                 onAddPicked = { nav.navigate("card/edit?id=0") },
