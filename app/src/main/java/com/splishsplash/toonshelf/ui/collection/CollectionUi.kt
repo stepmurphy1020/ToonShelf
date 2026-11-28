@@ -103,6 +103,9 @@ import com.splishsplash.toonshelf.collection.Trades
 import com.splishsplash.toonshelf.data.PricePoint
 import com.splishsplash.toonshelf.data.ValuePoint
 import kotlinx.coroutines.flow.flowOf
+import com.splishsplash.toonshelf.ui.components.ShelfIcons
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Icon
 
 /** Binder colours (soft, readable behind white text-free tiles). */
 val BinderColors = listOf(
@@ -260,7 +263,7 @@ fun CardRow(card: Card, onClick: () -> Unit, trailing: @Composable () -> Unit = 
 // ============================================================================ the tab
 
 enum class CollectionView(val label: String) {
-    BINDERS("Binders"), CARDS("All cards"), SETS("Sets"), MOVERS("Price moves"), TRADE("Trade"), WISHLIST("Wishlist")
+    OVERVIEW("Overview"), BINDERS("Binders"), CARDS("All cards"), SETS("Sets"), MOVERS("Price moves"), TRADE("Trade"), WISHLIST("Wishlist")
 }
 
 /**
@@ -334,13 +337,66 @@ fun CollectionPane(
             }
         }
         if (st.readOnly) matches?.takeIf { !it.isEmpty }?.let { m -> item(key = "matches") { MatchesCard(m, st.ownerName, onOpenCard) } }
-        if (st.summary.games.size > 1 && view != CollectionView.BINDERS.ordinal && view != CollectionView.MOVERS.ordinal) item(key = "games") {
+        if (st.summary.games.size > 1 && view != CollectionView.OVERVIEW.ordinal && view != CollectionView.BINDERS.ordinal && view != CollectionView.MOVERS.ordinal) item(key = "games") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { ToonChip(selected = game == null, onClick = { game = null }, label = "All games") }
                 items(st.summary.games) { g -> ToonChip(selected = selectedGame == g, onClick = { game = g.name }, label = g.label) }
             }
         }
         when (CollectionView.entries[view]) {
+            CollectionView.OVERVIEW -> {
+                fun open(v: CollectionView, s: CardSort? = null) { view = v.ordinal; s?.let { sort = it.ordinal } }
+                item(key = "actions") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!st.readOnly) item { QuickAction(ShelfIcons.Scan, "Scan", onScan) }
+                        item { QuickAction(ShelfIcons.Binder, "Binders") { open(CollectionView.BINDERS) } }
+                        item { QuickAction(ShelfIcons.Trade, "Trade") { open(CollectionView.TRADE) } }
+                        if (!st.readOnly) item { QuickAction(ShelfIcons.Trend, "Price moves") { open(CollectionView.MOVERS) } }
+                        item { QuickAction(ShelfIcons.Heart, "Wishlist") { open(CollectionView.WISHLIST) } }
+                        item { QuickAction(ShelfIcons.Sets, "Sets") { open(CollectionView.SETS) } }
+                        if (!st.readOnly) item { QuickAction(ShelfIcons.Import, "Import", onImport) }
+                    }
+                }
+                val owned = st.cards.filter { !it.wishlist }
+                item(key = "recent") {
+                    Shelf(ShelfIcons.Collection, "Recently added", onViewAll = { open(CollectionView.CARDS, CardSort.RECENT) }) {
+                        items(sortCards(owned, CardSort.RECENT).take(15), key = { "r" + it.id }) { c -> CardThumb(c) { onOpenCard(c.id) } }
+                    }
+                }
+                item(key = "binderShelf") {
+                    Shelf(ShelfIcons.Binder, "Binders", onViewAll = { open(CollectionView.BINDERS) }) {
+                        items(st.binderTiles, key = { "b" + (it.binder?.id ?: -1) }) { t -> BinderTile(t, Modifier.width(176.dp)) { onOpenBinder(t.binder?.id) } }
+                        if (!st.readOnly) item(key = "newBinderTile") {
+                            ToonButton(onClick = { newBinder = true }, kind = ButtonKind.OUTLINED, modifier = Modifier.width(150.dp).height(96.dp)) { Text("+ New") }
+                        }
+                    }
+                }
+                item(key = "valuable") {
+                    Shelf(ShelfIcons.Trend, "Most valuable", onViewAll = { open(CollectionView.CARDS, CardSort.VALUE) }) {
+                        items(sortCards(owned, CardSort.VALUE).take(15), key = { "v" + it.id }) { c -> CardThumb(c) { onOpenCard(c.id) } }
+                    }
+                }
+                if (moves.first.isNotEmpty()) item(key = "moves") {
+                    Shelf(ShelfIcons.Trend, "Price moves this week", onViewAll = { open(CollectionView.MOVERS) }) {
+                        items(moves.first.take(15), key = { "p" + it.card.id }) { m ->
+                            val up = m.change > 0
+                            CardThumb(m.card, caption = (if (up) "+" else "−") + formatMoney(kotlin.math.abs(m.change)), captionColor = if (up) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error) { onOpenCard(m.card.id) }
+                        }
+                    }
+                }
+                val trade = owned.filter { it.forTrade }
+                if (trade.isNotEmpty()) item(key = "tradeShelf") {
+                    Shelf(ShelfIcons.Trade, "Up for trade", onViewAll = { open(CollectionView.TRADE) }) {
+                        items(sortCards(trade, CardSort.VALUE).take(15), key = { "t" + it.id }) { c -> CardThumb(c) { onOpenCard(c.id) } }
+                    }
+                }
+                val wish = st.cards.filter { it.wishlist }
+                if (wish.isNotEmpty()) item(key = "wishShelf") {
+                    Shelf(ShelfIcons.Heart, "Wishlist", onViewAll = { open(CollectionView.WISHLIST) }) {
+                        items(sortCards(wish, CardSort.VALUE).take(15), key = { "w" + it.id }) { c -> CardThumb(c) { onOpenCard(c.id) } }
+                    }
+                }
+            }
             CollectionView.BINDERS -> {
                 items(st.binderTiles.chunked(2), key = { row -> row.joinToString { (it.binder?.id ?: -1).toString() } }) { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -457,12 +513,6 @@ private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, history: L
                 }
             }
             if (!st.readOnly) {
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ToonButton(onClick = onAdd, modifier = Modifier.weight(1f), small = true) { Text("Add card") }
-                    ToonButton(onClick = onScan, kind = ButtonKind.TONAL, modifier = Modifier.weight(1f), small = true) { Text("Scan") }
-                    ToonButton(onClick = onImport, kind = ButtonKind.OUTLINED, modifier = Modifier.weight(1f), small = true) { Text("Import") }
-                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Prices " + if (vm.pricesUpdatedAt > 0) "updated " + DateUtils.getRelativeTimeSpanString(vm.pricesUpdatedAt) else "update daily",
@@ -686,5 +736,54 @@ private fun MatchesCard(m: TradeMatches, owner: String?, onOpenCard: (Long) -> U
                 m.youHaveTheyWant.forEach { c -> CardRow(c, onClick = {}) }
             }
         }
+    }
+}
+
+/** A quick action on the Collection overview: icon and label in a rounded tile. */
+@Composable
+private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    ToonCard(onClick = onClick) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text(label, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+/** A titled row that scrolls sideways, with "View all" on the right. */
+@Composable
+private fun Shelf(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    onViewAll: () -> Unit,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = onViewAll) { Text("View all ›") }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+/** A card in a sideways row: the picture, its name and its value (or a [caption]). */
+@Composable
+private fun CardThumb(card: Card, caption: String? = null, captionColor: Color? = null, onClick: () -> Unit) {
+    Column(Modifier.width(118.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
+        Box {
+            CardImage(card, Modifier.fillMaxWidth(), corner = 10)
+            if (card.quantity > 1) Tag("×${card.quantity}", MaterialTheme.colorScheme.tertiaryContainer, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            if (card.isGraded) Tag("${card.grader?.label} ${card.grade}", MaterialTheme.colorScheme.secondaryContainer, Modifier.align(Alignment.BottomStart).padding(4.dp))
+        }
+        Text(card.name, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            caption ?: formatMoney(card.unitValue),
+            style = MaterialTheme.typography.labelSmall.merge(TabularNums),
+            color = captionColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

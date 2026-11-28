@@ -111,6 +111,9 @@ import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.splishsplash.toonshelf.ui.components.ShelfBottomBar
+import com.splishsplash.toonshelf.ui.components.BottomItem
+import com.splishsplash.toonshelf.ui.components.ShelfIcons
 
 @Composable
 fun LibraryScreen(
@@ -198,7 +201,10 @@ fun LibraryScreen(
                                     Modifier.focusRequester(focus).padding(end = 4.dp),
                                 )
                             } else {
-                                Text("My Shelf", style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    when (extraTab) { 1 -> "Collection"; 2 -> "Friends"; else -> if (section == Section.READ) "Reading" else "Watching" },
+                                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                                )
                             }
                         }
                     },
@@ -209,23 +215,35 @@ fun LibraryScreen(
                                 Icon(FilterIcon, "Filter and sort")
                             }
                         }
+                        // Add: straight to the form on Read / Watch; a short menu on Collection.
+                        if (!searchOpen && !friendsTab && state.loaded) Box {
+                            var addMenu by remember { mutableStateOf(false) }
+                            AddButton(onClick = { if (collectionTab) addMenu = true else onAdd(filter.addKind) }, label = if (collectionTab) "Add cards" else "Add a title")
+                            DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                                DropdownMenuItem(text = { Text("Search and add a card") }, leadingIcon = { Icon(ShelfIcons.Plus, null) }, onClick = { addMenu = false; onAddCard() })
+                                DropdownMenuItem(text = { Text("Scan cards") }, leadingIcon = { Icon(ShelfIcons.Scan, null) }, onClick = { addMenu = false; onScanCards() })
+                                DropdownMenuItem(text = { Text("Import cards") }, leadingIcon = { Icon(ShelfIcons.Import, null) }, onClick = { addMenu = false; onImportCards() })
+                            }
+                        }
                         Box {
                             IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More") }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                DropdownMenuItem(text = { Text("Fill missing info online") }, onClick = {
-                                    menuOpen = false
-                                    scope.launch {
-                                        val ids = vm.idsNeedingLookup()
-                                        if (ids.isEmpty()) Toast.makeText(context, "Everything here already has its info", Toast.LENGTH_SHORT).show()
-                                        else confirmLookup = ids
-                                    }
-                                })
+                                if (extraTab == 0) {
+                                    DropdownMenuItem(text = { Text("Fill missing info online") }, onClick = {
+                                        menuOpen = false
+                                        scope.launch {
+                                            val ids = vm.idsNeedingLookup()
+                                            if (ids.isEmpty()) Toast.makeText(context, "Everything here already has its info", Toast.LENGTH_SHORT).show()
+                                            else confirmLookup = ids
+                                        }
+                                    })
+                                    DropdownMenuItem(text = { Text("Find duplicates") }, onClick = { menuOpen = false; onDuplicates() })
+                                    DropdownMenuItem(text = { Text("Send ${section.label} list to Samsung Notes") }, onClick = {
+                                        menuOpen = false
+                                        scope.launch { AutoBackup.sendToSamsungNotes(context, vm.listText()) }
+                                    })
+                                }
                                 DropdownMenuItem(text = { Text("My stats") }, onClick = { menuOpen = false; onStats() })
-                                DropdownMenuItem(text = { Text("Find duplicates") }, onClick = { menuOpen = false; onDuplicates() })
-                                DropdownMenuItem(text = { Text("Send ${section.label} list to Samsung Notes") }, onClick = {
-                                    menuOpen = false
-                                    scope.launch { AutoBackup.sendToSamsungNotes(context, vm.listText()) }
-                                })
                                 DropdownMenuItem(text = { Text("Export backup") }, onClick = {
                                     menuOpen = false; exportLauncher.launch("ToonShelf-backup.json")
                                 })
@@ -238,23 +256,26 @@ fun LibraryScreen(
                         }
                     },
                 )
-                ShelfTabs(
-                    labels = Section.entries.map { "${it.label} ${state.sectionTotals[it] ?: 0}" } +
-                        "Collection" + "Friends",
-                    selected = when (extraTab) { 1 -> Section.entries.size; 2 -> Section.entries.size + 1; else -> section.ordinal },
-                    onSelect = { i ->
-                        when (i - Section.entries.size) {
-                            0 -> { extraTab = 1; if (searchOpen) closeSearch() }
-                            1 -> { extraTab = 2; if (searchOpen) closeSearch() }
-                            else -> { extraTab = 0; vm.setSection(Section.entries[i]) }
-                        }
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp),
-                )
             }
         },
-        floatingActionButton = {
-            AddFab({ if (collectionTab) onAddCard() else onAdd(filter.addKind) }, visible = state.loaded && !friendsTab, label = if (collectionTab) "Add card" else "Add")
+        bottomBar = {
+            ShelfBottomBar(
+                items = listOf(
+                    BottomItem("Read", ShelfIcons.Read, ShelfIcons.ReadSelected, badge = state.newCounts[Section.READ] ?: 0),
+                    BottomItem("Watch", ShelfIcons.Watch, ShelfIcons.WatchSelected, badge = state.newCounts[Section.WATCH] ?: 0),
+                    BottomItem("Collection", ShelfIcons.Collection, ShelfIcons.CollectionSelected),
+                    BottomItem("Friends", ShelfIcons.Friends, ShelfIcons.FriendsSelected),
+                ),
+                selected = when (extraTab) { 1 -> 2; 2 -> 3; else -> section.ordinal },
+                onSelect = { i ->
+                    if (searchOpen) closeSearch()
+                    when (i) {
+                        2 -> extraTab = 1
+                        3 -> extraTab = 2
+                        else -> { extraTab = 0; vm.setSection(Section.entries[i]) }
+                    }
+                },
+            )
         },
     ) { pad ->
         if (friendsTab) {
@@ -272,7 +293,7 @@ fun LibraryScreen(
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = mainActionBottomPadding()),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (section == Section.WATCH) item(key = "kinds") {
@@ -548,5 +569,22 @@ fun FinishSheet(comic: Comic, onComplete: () -> Unit, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.size(4.dp))
         }
+    }
+}
+
+
+/** The "+" in the top bar: a filled circle so it reads as the main action. */
+@Composable
+private fun AddButton(onClick: () -> Unit, label: String) {
+    val st = LocalToonStyle.current
+    val paper = st.outline != null
+    Surface(
+        onClick = onClick, shape = CircleShape,
+        color = if (paper) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+        contentColor = if (paper) st.ink else MaterialTheme.colorScheme.onPrimaryContainer,
+        border = st.outline,
+        modifier = Modifier.padding(horizontal = 4.dp).size(40.dp).hardShadow(CircleShape, st.smallShadow, st.ink),
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(ShelfIcons.Plus, contentDescription = label) }
     }
 }

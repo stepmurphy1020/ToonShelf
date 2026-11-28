@@ -64,6 +64,8 @@ data class LibraryState(
     val duplicateGroups: Int = 0,
     /** Genres on this tab, most common first, for the filter sheet. */
     val genres: List<String> = emptyList(),
+    /** Titles with a new chapter or episode, per tab, for the bottom bar badges. */
+    val newCounts: Map<Section, Int> = emptyMap(),
 ) {
     val total get() = sectionTotals.values.sum()
 }
@@ -85,7 +87,10 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
 
     val state: StateFlow<LibraryState> = combine(c.repository.comics, _filter, c.prefs.dismissedGroups) { all, f, dismissed ->
         val groups = findDuplicateGroups(all).count { groupSignature(it) !in dismissed }
-        computeShelf(all, f).copy(duplicateGroups = groups)
+        computeShelf(all, f).copy(
+            duplicateGroups = groups,
+            newCounts = all.filter(com.splishsplash.toonshelf.online.ReleaseCheck::hasNew).groupingBy { it.kind.section }.eachCount(),
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState())
 
     fun setSection(s: Section) {
