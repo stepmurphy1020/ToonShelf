@@ -60,6 +60,8 @@ import kotlinx.coroutines.withContext
  * Import from a public Dex profile: the collection page is opened in a hidden-ish web view, scrolled
  * to the end while every card link is noted, then the cards are looked up and previewed.
  */
+private const val STALL_STEPS = 20
+
 class DexImportViewModel(private val c: AppContainer) : ViewModel() {
     sealed interface Phase {
         data object Enter : Phase
@@ -77,15 +79,24 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
     private var steps = 0
     private var stableAtEnd = 0
     private var lastCount = -1
+    /** Steps in a row with no new cards. Dex's list can keep scrolling past its last card, so this ends the read too. */
+    private var stalled = 0
+    private var lastTiles: List<DexImport.Tile> = emptyList()
 
     fun start(input: String) {
         val name = DexImport.profileName(input) ?: run { _phase.value = Phase.Problem("Paste your Dex profile link, like dextcg.com/users/YourName, or just the name."); return }
         prefs.edit().putString("dexProfile", input.trim()).apply()
-        steps = 0; stableAtEnd = 0; lastCount = -1
+        steps = 0; stableAtEnd = 0; lastCount = -1; stalled = 0; lastTiles = emptyList()
         _phase.value = Phase.Reading(name, 0)
     }
 
     fun reset() { _phase.value = Phase.Enter }
+
+    /** "Use the cards found so far": stops reading and moves on to the preview. */
+    fun finishNow() {
+        val reading = _phase.value as? Phase.Reading ?: return
+        if (lastTiles.isNotEmpty()) resolve(reading.name, lastTiles)
+    }
 
     /** One scroll step's report from the page. Returns true while more steps are wanted. */
     fun onSnapshot(json: String?): Boolean {
@@ -98,9 +109,12 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
         _phase.value = reading.copy(found = count)
         if (count == 0 && steps >= 30) { _phase.value = Phase.Problem("No cards showed up. Is the collection public and does it have cards?"); return false }
         stableAtEnd = if (snap.atEnd && count == lastCount) stableAtEnd + 1 else 0
+        stalled = if (count == lastCount) stalled + 1 else 0
         lastCount = count
+        lastTiles = snap.tiles
         // Done once the list sits at the bottom with nothing new for a few steps (Dex loads more as you scroll).
-        if ((count > 0 && stableAtEnd >= 4) || steps >= 3_000) { resolve(reading.name, snap.tiles); return false }
+        // Done: at the bottom with nothing new for a few steps, or ~15 seconds of scrolling with no new cards.
+        if ((count > 0 && (stableAtEnd >= 4 || stalled >= STALL_STEPS)) || steps >= 3_000) { resolve(reading.name, snap.tiles); return false }
         return true
     }
 
@@ -226,6 +240,7 @@ private fun ReadingStep(vm: DexImportViewModel, p: DexImportViewModel.Phase.Read
             Text("${p.found} cards so far. Big collections take a few minutes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    if (p.found > 0) androidx.compose.material3.TextButton(onClick = vm::finishNow) { Text("That's all of them: continue with ${p.found} cards") }
     AndroidView({ web }, Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(16.dp)))
 }
 
