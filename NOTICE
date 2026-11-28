@@ -3,3 +3,5 @@ ToonShelf is licensed under the MIT License (see LICENSE).
 Bundled third-party material:
 - Bricolage Grotesque font (app/src/main/res/font) - SIL Open Font License 1.1,
   see docs/BricolageGrotesque-OFL.txt.
+- Pixelify Sans and Silkscreen fonts (app/src/main/res/font), used by the Retro Arcade theme -
+  SIL Open Font License 1.1, see docs/PixelifySans-OFL.txt and docs/Silkscreen-OFL.txt.

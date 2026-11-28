@@ -49,7 +49,7 @@ fun ShelfBottomBar(items: List<BottomItem>, selected: Int, onSelect: (Int) -> Un
     val paper = s.outline != null
     Surface(color = if (paper) cs.surface else cs.surface, tonalElevation = 0.dp, shadowElevation = if (paper) 0.dp else 10.dp) {
         Column {
-            if (paper) HorizontalDivider(thickness = 2.dp, color = s.ink)
+            if (paper) HorizontalDivider(thickness = 2.dp, color = (s.outline?.brush as? androidx.compose.ui.graphics.SolidColor)?.value?.copy(alpha = 1f) ?: s.ink)
             Row(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 6.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
@@ -57,7 +57,7 @@ fun ShelfBottomBar(items: List<BottomItem>, selected: Int, onSelect: (Int) -> Un
                 items.forEachIndexed { i, item ->
                     val on = i == selected
                     val pill by animateColorAsState(if (on) (if (paper) cs.primary else cs.primaryContainer) else cs.surface.copy(alpha = 0f), label = "pill")
-                    val tint = if (on) (if (paper) s.ink else cs.onPrimaryContainer) else cs.onSurfaceVariant
+                    val tint = if (on) (if (paper) s.onAccentColor else cs.onPrimaryContainer) else cs.onSurfaceVariant
                     val shape = RoundedCornerShape(16.dp)
                     Column(
                         Modifier.weight(1f)
@@ -71,7 +71,7 @@ fun ShelfBottomBar(items: List<BottomItem>, selected: Int, onSelect: (Int) -> Un
                     ) {
                         Box(
                             Modifier.width(60.dp).height(32.dp).clip(shape).background(pill)
-                                .let { m -> if (on && paper) m.border(2.dp, s.ink, shape) else m },
+                                .let { m -> if (on && paper) m.border(2.dp, s.shadowColor, shape) else m },
                             contentAlignment = Alignment.Center,
                         ) {
                             BadgedBox(badge = { if (item.badge > 0) Badge(containerColor = cs.secondary) { Text(if (item.badge > 99) "99+" else item.badge.toString()) } }) {

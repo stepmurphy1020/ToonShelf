@@ -65,7 +65,8 @@ private const val STALL_STEPS = 20
 class DexImportViewModel(private val c: AppContainer) : ViewModel() {
     sealed interface Phase {
         data object Enter : Phase
-        data class Reading(val name: String, val found: Int) : Phase
+        /** [stage] says what's being read: the collection, the folder list, or one folder. */
+        data class Reading(val name: String, val found: Int, val stage: String = "your collection") : Phase
         data class Resolving(val done: Int, val total: Int) : Phase
         data class Preview(val name: String, val drafts: List<CardDraft>, val copies: Int, val matched: Int, val skipped: Int, val entryIds: List<String>) : Phase
         data class Problem(val message: String) : Phase
@@ -75,6 +76,23 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
     val savedProfile: String = prefs.getString("dexProfile", null).orEmpty()
     private val _phase = MutableStateFlow<Phase>(Phase.Enter)
     val phase: StateFlow<Phase> = _phase.asStateFlow()
+
+    /** What the web view should show and which script to run there. [seq] changes on every new page. */
+    enum class Kind { COLLECTION, FOLDER_LIST, FOLDER }
+    data class Target(val url: String, val kind: Kind, val seq: Int, val folder: String? = null)
+    private val _target = MutableStateFlow<Target?>(null)
+    val target: StateFlow<Target?> = _target.asStateFlow()
+    private var seq = 0
+    private var collectionTiles: List<DexImport.Tile> = emptyList()
+    private var folderQueue: ArrayDeque<Pair<String, String>> = ArrayDeque()
+    private var folderCount = 0
+    private val folderTiles = ArrayList<Pair<String, List<DexImport.Tile>>>()
+    private var lastFolders: DexImport.FolderList? = null
+
+    private fun go(url: String, kind: Kind, folder: String? = null) {
+        steps = 0; stableAtEnd = 0; lastCount = -1; stalled = 0; lastTiles = emptyList()
+        _target.value = Target(url, kind, ++seq, folder)
+    }
 
     private var steps = 0
     private var stableAtEnd = 0
@@ -86,16 +104,51 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
     fun start(input: String) {
         val name = DexImport.profileName(input) ?: run { _phase.value = Phase.Problem("Paste your Dex profile link, like dextcg.com/users/YourName, or just the name."); return }
         prefs.edit().putString("dexProfile", input.trim()).apply()
-        steps = 0; stableAtEnd = 0; lastCount = -1; stalled = 0; lastTiles = emptyList()
+        collectionTiles = emptyList(); folderQueue = ArrayDeque(); folderTiles.clear(); folderCount = 0; lastFolders = null
         _phase.value = Phase.Reading(name, 0)
+        go(DexImport.collectionUrl(name), Kind.COLLECTION)
     }
 
-    fun reset() { _phase.value = Phase.Enter }
+    fun reset() { _phase.value = Phase.Enter; _target.value = null }
 
     /** "Use the cards found so far": stops reading and moves on to the preview. */
     fun finishNow() {
         val reading = _phase.value as? Phase.Reading ?: return
-        if (lastTiles.isNotEmpty()) resolve(reading.name, lastTiles)
+        when (_target.value?.kind) {
+            Kind.COLLECTION -> if (lastTiles.isNotEmpty()) { collectionTiles = lastTiles; finishAll(reading.name) }
+            else -> finishAll(reading.name)
+        }
+    }
+
+    /** The folder list page's report. Returns true while more steps are wanted. */
+    fun onFolders(json: String?): Boolean {
+        val reading = _phase.value as? Phase.Reading ?: return false
+        steps++
+        val list = json?.let { runCatching { DexImport.parseFolders(it) }.getOrNull() }
+        if (list != null) lastFolders = list
+        val n = list?.folders?.size ?: -1
+        stalled = if (n == lastCount) stalled + 1 else 0
+        lastCount = n
+        val done = list?.empty == true || (n > 0 && stalled >= 6) || (n <= 0 && steps >= 14) || steps >= 200
+        if (!done) return true
+        folderQueue = ArrayDeque(lastFolders?.folders.orEmpty())
+        folderCount = folderQueue.size
+        nextFolder(reading)
+        return false
+    }
+
+    private fun nextFolder(reading: Phase.Reading) {
+        val next = folderQueue.removeFirstOrNull()
+        if (next == null) { finishAll(reading.name); return }
+        val (href, title) = next
+        _phase.value = reading.copy(stage = "folder \"$title\" (${folderCount - folderQueue.size} of $folderCount)")
+        go(DexImport.folderUrl(href), Kind.FOLDER, title)
+    }
+
+    private fun finishAll(name: String) {
+        _target.value = null
+        val tiles = DexImport.assignFolders(collectionTiles, folderTiles)
+        resolve(name, tiles)
     }
 
     /** One scroll step's report from the page. Returns true while more steps are wanted. */
@@ -104,17 +157,32 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
         steps++
         val snap = json?.let { runCatching { DexImport.parseSnapshot(it) }.getOrNull() }
         if (snap == null) return steps < 40
-        if (snap.error) { _phase.value = Phase.Problem("Dex couldn't show that collection. Make sure the profile and its collection are set to public in Dex (Dashboard › Edit)."); return false }
+        val target = _target.value ?: return false
+        val inFolder = target.kind == Kind.FOLDER
+        if (snap.error && !inFolder) { _phase.value = Phase.Problem("Dex couldn't show that collection. Make sure the profile and its collection are set to public in Dex (Dashboard › Edit)."); return false }
         val count = snap.tiles.size
-        _phase.value = reading.copy(found = count)
-        if (count == 0 && steps >= 30) { _phase.value = Phase.Problem("No cards showed up. Is the collection public and does it have cards?"); return false }
+        if (!inFolder) _phase.value = reading.copy(found = count)
+        if (count == 0 && (snap.error || steps >= (if (inFolder) 15 else 30))) {
+            if (inFolder) { nextFolder(reading); return false }
+            _phase.value = Phase.Problem("No cards showed up. Is the collection public and does it have cards?"); return false
+        }
         stableAtEnd = if (snap.atEnd && count == lastCount) stableAtEnd + 1 else 0
         stalled = if (count == lastCount) stalled + 1 else 0
         lastCount = count
         lastTiles = snap.tiles
         // Done once the list sits at the bottom with nothing new for a few steps (Dex loads more as you scroll).
         // Done: at the bottom with nothing new for a few steps, or ~15 seconds of scrolling with no new cards.
-        if ((count > 0 && (stableAtEnd >= 4 || stalled >= STALL_STEPS)) || steps >= 3_000) { resolve(reading.name, snap.tiles); return false }
+        val stallLimit = if (inFolder) 10 else STALL_STEPS
+        if ((count > 0 && (stableAtEnd >= 4 || stalled >= stallLimit)) || steps >= 3_000) {
+            if (inFolder) { folderTiles += target.folder.orEmpty() to snap.tiles; nextFolder(reading) }
+            else {
+                // The collection is read; now its folders, which become binders.
+                collectionTiles = snap.tiles
+                _phase.value = reading.copy(stage = "your folders")
+                go(DexImport.folderListUrl(reading.name), Kind.FOLDER_LIST)
+            }
+            return false
+        }
         return true
     }
 
@@ -159,7 +227,8 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
         val p = _phase.value as? Phase.Preview ?: return@launch
         val n = c.cards.importDrafts(p.drafts)
         prefs.edit().putStringSet(seenKey(p.name), prefs.getStringSet(seenKey(p.name), emptySet())!! + p.entryIds).apply()
-        onDone("Imported ${p.copies} cards from Dex into the \"Dex\" binder ($n entries). Prices fill in shortly.")
+        val binders = p.drafts.mapNotNull { it.binderName }.distinct()
+        onDone("Imported ${p.copies} cards from Dex into ${if (binders.size == 1) "the \"${binders.single()}\" binder" else "${binders.size} binders"}. Prices fill in shortly.")
     }
 }
 
@@ -211,6 +280,7 @@ private fun EnterStep(vm: DexImportViewModel, problem: String?) {
 @Composable
 private fun ReadingStep(vm: DexImportViewModel, p: DexImportViewModel.Phase.Reading) {
     val context = LocalContext.current
+    val target by vm.target.collectAsStateWithLifecycle()
     var loaded by remember { mutableStateOf(false) }
     val web = remember {
         WebView(context).apply {
@@ -219,28 +289,29 @@ private fun ReadingStep(vm: DexImportViewModel, p: DexImportViewModel.Phase.Read
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) { loaded = true }
             }
-            loadUrl(DexImport.collectionUrl(p.name))
         }
     }
-    LaunchedEffect(loaded) {
+    LaunchedEffect(target?.seq) { target?.let { loaded = false; web.loadUrl(it.url) } }
+    LaunchedEffect(loaded, target?.seq) {
+        val t = target ?: return@LaunchedEffect
         if (!loaded) return@LaunchedEffect
         delay(2_500) // let the app draw its first cards
         var more = true
         while (more) {
             val result = kotlinx.coroutines.CompletableDeferred<String?>()
-            web.evaluateJavascript(DexImport.STEP_SCRIPT) { result.complete(it) }
-            more = vm.onSnapshot(result.await())
+            web.evaluateJavascript(if (t.kind == DexImportViewModel.Kind.FOLDER_LIST) DexImport.FOLDERS_SCRIPT else DexImport.STEP_SCRIPT) { result.complete(it) }
+            more = if (t.kind == DexImportViewModel.Kind.FOLDER_LIST) vm.onFolders(result.await()) else vm.onSnapshot(result.await())
             delay(700)
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         CircularProgressIndicator(Modifier.height(24.dp))
         Column {
-            Text("Reading ${p.name}'s collection…", style = MaterialTheme.typography.titleMedium)
-            Text("${p.found} cards so far. Big collections take a few minutes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Reading ${p.stage}…", style = MaterialTheme.typography.titleMedium)
+            Text("${p.found} cards in ${p.name}'s collection. Each folder becomes a binder. Big collections take a few minutes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (p.found > 0) androidx.compose.material3.TextButton(onClick = vm::finishNow) { Text("That's all of them: continue with ${p.found} cards") }
+    if (p.found > 0) androidx.compose.material3.TextButton(onClick = vm::finishNow) { Text("Skip the rest: continue with ${p.found} cards") }
     AndroidView({ web }, Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(16.dp)))
 }
 

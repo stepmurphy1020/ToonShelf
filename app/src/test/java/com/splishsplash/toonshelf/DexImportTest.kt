@@ -53,6 +53,29 @@ class DexImportTest {
         assertTrue(DexImport.PAGE_HEADERS.getValue("Accept").startsWith("text/html"))
     }
 
+    @Test fun foldersBecomeBinders() {
+        assertEquals("https://app.dextcg.com/public/users/A/folders/f1", DexImport.folderUrl("/users/A/folders/f1"))
+        assertEquals("https://app.dextcg.com/public/users/A/folders/f1", DexImport.folderUrl("/public/users/A/folders/f1"))
+        val raw = """{"folders":[["/users/A/folders/f1","Vintage"],["/users/A/folders/f2",""]],"atEnd":true,"empty":false}"""
+        // WebView hands the string back JSON-quoted; both forms parse.
+        val quoted = org.json.JSONArray().put(raw).toString().removePrefix("[").removeSuffix("]")
+        for (json in listOf(raw, quoted)) {
+            assertEquals(listOf("/users/A/folders/f1" to "Vintage", "/users/A/folders/f2" to "Dex folder 2"), DexImport.parseFolders(json).folders)
+        }
+
+        val coll = listOf(
+            DexImport.Tile("u1", "base2-21", "firstEdition", null), DexImport.Tile("u2", "base2-21", null, null),
+            DexImport.Tile("u3", "base2-21", null, null), DexImport.Tile("u4", "sv10-204", null, null),
+        )
+        // Folder pages may reuse the per-copy ids, or not: both work.
+        val vintage = listOf(DexImport.Tile("u1", "base2-21", "firstEdition", null), DexImport.Tile("x9", "base2-21", null, null))
+        val assigned = DexImport.assignFolders(coll, listOf("Vintage" to vintage))
+        assertEquals(listOf("Vintage", "Vintage", null, null), assigned.map { it.folder })
+        val drafts = DexImport.drafts(DexImport.group(assigned), emptyMap(), emptyMap(), "Dex", 0L)
+        assertEquals(setOf("Vintage", "Dex"), drafts.mapNotNull { it.binderName }.toSet())
+        assertEquals(2, drafts.filter { it.binderName == "Vintage" }.sumOf { it.card.quantity })
+    }
+
     @Test fun variants() {
         assertEquals(CardFinish.NORMAL, DexImport.finishOf(null))
         assertEquals(CardFinish.FIRST_EDITION, DexImport.finishOf("firstEdition"))

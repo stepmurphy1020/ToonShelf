@@ -103,6 +103,8 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun setQuery(q: String) = _filter.update { it.copy(query = q) }
+    val posterView = c.prefs.posterView
+    fun setPosterView(on: Boolean) = c.prefs.setPosterView(on)
     fun setStatus(s: ReadStatus?) = _filter.update { it.copy(status = s) }
     fun setSheet(types: Set<ComicType>, genres: Set<String>, minScore: Float, sort: SortOrder) =
         _filter.update { it.copy(types = types, genres = genres, minScore = minScore, sort = sort) }

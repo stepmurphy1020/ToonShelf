@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
             // Dark icons on Pastel Light and Paper, light icons on Pastel Dark.
             LaunchedEffect(theme) {
                 val transparent = android.graphics.Color.TRANSPARENT
-                val bars = if (theme == ToonTheme.PASTEL_DARK) SystemBarStyle.dark(transparent)
+                val bars = if (theme == ToonTheme.PASTEL_DARK || theme == ToonTheme.RETRO) SystemBarStyle.dark(transparent)
                 else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }

@@ -114,6 +114,14 @@ import kotlinx.coroutines.withContext
 import com.splishsplash.toonshelf.ui.components.ShelfBottomBar
 import com.splishsplash.toonshelf.ui.components.BottomItem
 import com.splishsplash.toonshelf.ui.components.ShelfIcons
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.splishsplash.toonshelf.data.formatScore
 
 @Composable
 fun LibraryScreen(
@@ -150,6 +158,7 @@ fun LibraryScreen(
     val backup by vm.backup.collectAsStateWithLifecycle()
     val finish by vm.finishPrompt.collectAsStateWithLifecycle()
     val autoDone by vm.autoCompleted.collectAsStateWithLifecycle()
+    val posters by vm.posterView.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -212,6 +221,9 @@ fun LibraryScreen(
                     },
                     actions = {
                         if (!searchOpen && extraTab == 0) IconButton(onClick = { searchOpen = true }) { Icon(Icons.Default.Search, "Search") }
+                        if (!searchOpen && extraTab == 0) IconButton(onClick = { vm.setPosterView(!posters) }) {
+                            Icon(if (posters) ShelfIcons.Sets else ShelfIcons.Grid, if (posters) "Show as a list" else "Show as posters")
+                        }
                         if (extraTab == 0) IconButton(onClick = { sheetOpen = true }) {
                             BadgedBox(badge = { if (filter.sheetActive) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
                                 Icon(FilterIcon, "Filter and sort")
@@ -364,7 +376,16 @@ fun LibraryScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            items(state.rows, key = { it.comic.id }) { row ->
+            if (posters) {
+                items(state.rows.chunked(2), key = { pair -> "p" + pair.first().comic.id }) { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { row ->
+                            PosterCard(row, Modifier.weight(1f), onClick = { onOpen(row.comic.id) }, onPlusOne = { vm.plusOne(row.comic) })
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else items(state.rows, key = { it.comic.id }) { row ->
                 ComicRow(row, showKind = section == Section.WATCH && filter.watchKinds.isEmpty(),
                     onClick = { onOpen(row.comic.id) }, onPlusOne = { vm.plusOne(row.comic) })
             }
@@ -447,9 +468,9 @@ fun ComicRow(
                         onClick = onPlusOne,
                         shape = CircleShape,
                         color = if (outlined) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = if (outlined) style.ink else MaterialTheme.colorScheme.onPrimaryContainer,
+                        contentColor = if (outlined) style.onAccentColor else MaterialTheme.colorScheme.onPrimaryContainer,
                         border = style.outline,
-                        modifier = Modifier.hardShadow(CircleShape, style.smallShadow, style.ink),
+                        modifier = Modifier.hardShadow(CircleShape, style.smallShadow, style.shadowColor),
                     ) {
                         Text("+1", Modifier.padding(horizontal = 12.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge)
                     }
@@ -583,10 +604,82 @@ private fun AddButton(onClick: () -> Unit, label: String) {
     Surface(
         onClick = onClick, shape = CircleShape,
         color = if (paper) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-        contentColor = if (paper) st.ink else MaterialTheme.colorScheme.onPrimaryContainer,
+        contentColor = if (paper) st.onAccentColor else MaterialTheme.colorScheme.onPrimaryContainer,
         border = st.outline,
-        modifier = Modifier.padding(horizontal = 4.dp).size(40.dp).hardShadow(CircleShape, st.smallShadow, st.ink),
+        modifier = Modifier.padding(horizontal = 4.dp).size(40.dp).hardShadow(CircleShape, st.smallShadow, st.shadowColor),
     ) {
         Box(contentAlignment = Alignment.Center) { Icon(ShelfIcons.Plus, contentDescription = label) }
+    }
+}
+
+
+/**
+ * Poster view: the cover fills the card and carries everything. Status top-left, score top-right,
+ * a "New" banner when a chapter or episode is out, then title, progress, type and +1 along the bottom.
+ */
+@Composable
+fun PosterCard(row: LibraryRow, modifier: Modifier = Modifier, onClick: () -> Unit, onPlusOne: (() -> Unit)?) {
+    val c = row.comic
+    val s = LocalToonStyle.current
+    val statusColor = LocalStatusColors.current.of(c.status)
+    val shape = RoundedCornerShape(if (s.outline != null) s.cardRadius.coerceAtMost(10.dp) else 14.dp)
+    val tag = RoundedCornerShape(if (s.outline != null) 3.dp else 6.dp)
+    Box(
+        modifier.aspectRatio(2f / 3f).hardShadow(shape, s.smallShadow, s.shadowColor).clip(shape).clickable(onClick = onClick),
+    ) {
+        CoverImage(c.title, c.coverUri, Modifier.fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape, border = null, initialsSize = 30)
+        Box(
+            Modifier.matchParentSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.45f), 0.28f to Color.Transparent, 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.9f),
+                )
+            )
+        )
+        Row(
+            Modifier.align(Alignment.TopStart).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), tag).padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor))
+            Spacer(Modifier.width(5.dp))
+            Text(c.status.labelFor(c.kind), style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+        }
+        c.score?.let {
+            Text(
+                "${formatScore(it)}★", Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color(0xFFFFD54F), tag).padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFF1A1A1A),
+            )
+        }
+        if (com.splishsplash.toonshelf.online.ReleaseCheck.hasNew(c)) Text(
+            "NEW " + (c.releaseNote ?: ""), Modifier.align(Alignment.TopStart).padding(top = 34.dp)
+                .hardShadow(androidx.compose.ui.graphics.RectangleShape, 2.dp, s.shadowColor)
+                .background(MaterialTheme.colorScheme.secondary).padding(horizontal = 7.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondary,
+        )
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                c.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOfNotNull(c.progressLabel(), (c.type?.label ?: c.kind.label)).joinToString(" · "),
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.88f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (c.kind.hasProgress && onPlusOne != null && c.status != ReadStatus.COMPLETED) {
+                    Surface(
+                        onClick = onPlusOne, shape = tag,
+                        color = MaterialTheme.colorScheme.primary, contentColor = if (s.outline != null) s.onAccentColor else MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.hardShadow(tag, s.smallShadow.coerceAtMost(2.dp), s.shadowColor),
+                    ) { Text("+1", Modifier.padding(horizontal = 9.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold) }
+                }
+            }
+            c.progressFraction()?.let { f ->
+                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
+                    Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(statusColor))
+                }
+            }
+        }
+        s.outline?.let { Box(Modifier.matchParentSize().border(it, shape)) }
     }
 }

@@ -53,7 +53,8 @@
   language, graded or raw, a value range). Groups hold binders and smart folders.
 - **Card scanner.** Point the camera at a card: its name, number or set code is read on the phone and looked up,
   so adding a stack is tap, tap, next. Point it at a PSA slab label and the cert is looked up with PSA.
-- **Three themes:** Pastel Light, Pastel Dark and Paper & Ink.
+- **Four themes:** Pastel Light, Pastel Dark, Paper & Ink and Retro Arcade, with your shelf as a list or as a grid of
+  posters that carry status, score, progress and +1 on the cover.
 
 ## Install
 
@@ -98,7 +99,9 @@ Card data and images come from [Scryfall](https://scryfall.com), the [Pokémon T
 sources. Pokémon, Magic: The Gathering, Yu-Gi-Oh! and One Piece Card Game are trademarks of their respective owners.
 ToonShelf is not affiliated with any of these sites. Covers and posters belong to their creators and publishers.
 
-Paper & Ink uses [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL Open Font License 1.1).
+Paper & Ink uses [Bricolage Grotesque](https://github.com/ateliertriay/bricolage); Retro Arcade uses
+[Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) and [Silkscreen](https://github.com/googlefonts/silkscreen)
+(all SIL Open Font License 1.1).
 
 ## Build it yourself
 

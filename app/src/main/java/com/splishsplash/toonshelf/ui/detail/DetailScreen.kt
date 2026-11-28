@@ -297,7 +297,7 @@ private fun DetailBody(comic: Comic, vm: DetailViewModel, modifier: Modifier) {
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             border = style.outline,
-                            modifier = Modifier.hardShadow(CircleShape, style.smallShadow, style.ink).clip(CircleShape).combinedClickable(
+                            modifier = Modifier.hardShadow(CircleShape, style.smallShadow, style.shadowColor).clip(CircleShape).combinedClickable(
                                 onClick = { vm.addExtra() },
                                 onLongClick = { extrasDialog = true },
                             ),
@@ -383,7 +383,7 @@ private fun RoundCounterButton(label: String, tonal: Boolean, onClick: () -> Uni
         },
         contentColor = if (tonal && !outlined) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
         border = s.outline,
-        modifier = Modifier.hardShadow(CircleShape, s.smallShadow, s.ink),
+        modifier = Modifier.hardShadow(CircleShape, s.smallShadow, s.shadowColor),
     ) {
         Text(label, Modifier.padding(horizontal = 18.dp, vertical = 9.dp), style = MaterialTheme.typography.labelLarge)
     }

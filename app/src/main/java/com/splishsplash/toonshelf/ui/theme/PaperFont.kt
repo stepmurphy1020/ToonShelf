@@ -20,3 +20,18 @@ object PaperFont {
 
     val family: FontFamily = FontFamily(weight(400), weight(500), weight(600), weight(700), weight(800))
 }
+
+/**
+ * Retro Arcade's fonts (SIL OFL 1.1, licenses in docs/): Pixelify Sans for titles (a variable font,
+ * weights 400–700) and Silkscreen for labels. Body text stays on the system font so lists stay readable.
+ */
+object RetroFonts {
+    private fun pixel(w: Int) = Font(
+        R.font.pixelify_sans,
+        weight = FontWeight(w),
+        variationSettings = FontVariation.Settings(FontVariation.weight(w)),
+    )
+
+    val titles: FontFamily = FontFamily(pixel(400), pixel(500), pixel(600), pixel(700))
+    val labels: FontFamily = FontFamily(Font(R.font.silkscreen, FontWeight.Normal))
+}

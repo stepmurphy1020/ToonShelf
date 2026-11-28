@@ -5,7 +5,8 @@ package com.splishsplash.toonshelf.ui.theme
 enum class ToonTheme(val label: String) {
     PASTEL_LIGHT("Pastel Light"),
     PASTEL_DARK("Pastel Dark"),
-    PAPER("Paper & Ink");
+    PAPER("Paper & Ink"),
+    RETRO("Retro Arcade");
 
     companion object {
         fun fromName(name: String?): ToonTheme = entries.firstOrNull { it.name == name } ?: PASTEL_LIGHT
@@ -16,12 +17,12 @@ enum class ToonTheme(val label: String) {
 data class ThemeChoice(val picked: ToonTheme = ToonTheme.PASTEL_LIGHT, val matchSystem: Boolean = true) {
     /** PAPER if picked; else PASTEL_DARK when (matchSystem and the phone is dark) or it was picked; else PASTEL_LIGHT. */
     fun effective(systemDark: Boolean): ToonTheme = when {
-        picked == ToonTheme.PAPER -> ToonTheme.PAPER
+        picked == ToonTheme.PAPER || picked == ToonTheme.RETRO -> picked
         matchSystem -> if (systemDark) ToonTheme.PASTEL_DARK else ToonTheme.PASTEL_LIGHT
         picked == ToonTheme.PASTEL_DARK -> ToonTheme.PASTEL_DARK
         else -> ToonTheme.PASTEL_LIGHT
     }
 
     /** The Match switch is greyed out while Paper & Ink is picked, because Paper has one look. */
-    val matchSwitchEnabled get() = picked != ToonTheme.PAPER
+    val matchSwitchEnabled get() = picked == ToonTheme.PASTEL_LIGHT || picked == ToonTheme.PASTEL_DARK
 }

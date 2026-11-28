@@ -19,6 +19,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.splishsplash.toonshelf.data.ReadStatus
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.TileMode
 
 private val Ink = Color(0xFF1A1A1A)
 
@@ -154,6 +166,49 @@ private val PaperStatus = StatusColors(
     dropped = Ink, planToRead = Color(0xFFCDE2FF),
 )
 
+private val RetroStatus = StatusColors(
+    reading = Color(0xFF3EF0FF), completed = Color(0xFF7CFF8A), onHold = Color(0xFFFFE14D),
+    dropped = Color(0xFFFF3EA5), planToRead = Color(0xFFB79CFF),
+)
+
+/** Retro Arcade: deep purple, cyan accents, magenta hard shadows, arcade yellow. */
+private val RetroScheme = darkColorScheme(
+    background = Color(0xFF140B26),
+    onBackground = Color(0xFFF4EEFF),
+    surface = Color(0xFF22163D),
+    onSurface = Color(0xFFF4EEFF),
+    surfaceVariant = Color(0xFF2E1F52),
+    onSurfaceVariant = Color(0xFFC3B6E6),
+    surfaceContainerLowest = Color(0xFF1B1033),
+    surfaceContainerLow = Color(0xFF1B1033),
+    surfaceContainer = Color(0xFF22163D),
+    surfaceContainerHigh = Color(0xFF2A1C49),
+    surfaceContainerHighest = Color(0xFF2E1F52),
+    surfaceBright = Color(0xFF2E1F52),
+    surfaceDim = Color(0xFF140B26),
+    primary = Color(0xFF3EF0FF),
+    onPrimary = Color(0xFF0A0618),
+    primaryContainer = Color(0xFF3EF0FF),
+    onPrimaryContainer = Color(0xFF0A0618),
+    secondary = Color(0xFFFF3EA5),
+    onSecondary = Color(0xFF140B26),
+    secondaryContainer = Color(0xFF4A1A4A),
+    onSecondaryContainer = Color(0xFFFFD6EC),
+    tertiary = Color(0xFFFFE14D),
+    onTertiary = Color(0xFF140B26),
+    tertiaryContainer = Color(0xFF4A4120),
+    onTertiaryContainer = Color(0xFFFFF3B0),
+    outline = Color(0xFF5B4E8C),
+    outlineVariant = Color(0xFF3A2E63),
+    error = Color(0xFFFF6B8B),
+    onError = Color(0xFF140B26),
+    errorContainer = Color(0xFF5C1A33),
+    onErrorContainer = Color(0xFFFFD6DF),
+    inverseSurface = Color(0xFFF4EEFF),
+    inverseOnSurface = Color(0xFF140B26),
+    scrim = Color(0xB30A0618),
+)
+
 /** A row card's fill and the metadata color that stays readable on it. */
 @Immutable
 data class RowFill(val container: Color, val secondaryText: Color)
@@ -196,7 +251,20 @@ data class ToonStyle(
     val rowFills: Map<ReadStatus, RowFill>,
     /** The Detail progress card fill; null = surface. */
     val progressCard: Color? = null,
+    /** Hard shadow colour; null = [ink] (Paper's ink blocks, Retro's magenta). */
+    val shadow: Color? = null,
+    /** Text and icons on an accent fill (selected tab, +1, main button); null = [ink]. */
+    val onAccent: Color? = null,
+    val buttonRadius: Dp = Radii.button,
+    /** Retro: titles in a pixel font with a drop shadow, labels in a second pixel font, scanlines over the screen. */
+    val headingFont: FontFamily? = null,
+    val labelFont: FontFamily? = null,
+    val headingShadow: Color? = null,
+    val scanlines: Boolean = false,
 ) {
+    val shadowColor: Color get() = shadow ?: ink
+    val onAccentColor: Color get() = onAccent ?: ink
+
     fun rowFill(status: ReadStatus, surface: Color, secondaryText: Color): RowFill =
         if (rowFillByStatus) rowFills[status] ?: RowFill(surface, secondaryText) else RowFill(surface, secondaryText)
 }
@@ -213,6 +281,7 @@ object ToonThemes {
         ToonTheme.PASTEL_LIGHT -> PastelLightScheme
         ToonTheme.PASTEL_DARK -> PastelDarkScheme
         ToonTheme.PAPER -> PaperScheme
+        ToonTheme.RETRO -> RetroScheme
     }
 
     fun style(t: ToonTheme): ToonStyle = when (t) {
@@ -259,6 +328,31 @@ object ToonThemes {
             ),
             progressCard = Color(0xFFFFD3B5),
         )
+        ToonTheme.RETRO -> ToonStyle(
+            theme = t, isDark = true,
+            outline = BorderStroke(1.5.dp, Color(0x993EF0FF)),
+            fineOutline = BorderStroke(1.dp, Color(0x663EF0FF)),
+            coverOutline = BorderStroke(2.dp, Color(0xFF3EF0FF)),
+            hardShadow = 4.dp, smallShadow = 3.dp, coverShadow = 6.dp, cardElevation = 0.dp,
+            fontFamily = null,
+            coverGlow = false, speechBubbles = false, rowFillByStatus = false,
+            mainAction = MainActionStyle.BOTTOM_BAR,
+            cardRadius = 6.dp, thumbRadius = 4.dp,
+            ink = Color(0xFFF4EEFF),
+            status = RetroStatus,
+            scorePillContainer = Color(0xFF2E1F52),
+            scorePillText = Color(0xFFFFE14D),
+            scoreStar = Color(0xFFFFE14D),
+            onStatus = { Color(0xFF0A0618) },
+            rowFills = emptyMap(),
+            shadow = Color(0xFFFF3EA5),
+            onAccent = Color(0xFF0A0618),
+            buttonRadius = 4.dp,
+            headingFont = RetroFonts.titles,
+            labelFont = RetroFonts.labels,
+            headingShadow = Color(0xFFFF3EA5),
+            scanlines = true,
+        )
     }
 }
 
@@ -270,7 +364,7 @@ val LocalStatusColors = staticCompositionLocalOf { PastelStatus }
 private fun shapesFor(style: ToonStyle) = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
     small = RoundedCornerShape(style.thumbRadius),
-    medium = RoundedCornerShape(Radii.button),
+    medium = RoundedCornerShape(style.buttonRadius),
     large = RoundedCornerShape(style.cardRadius),
     extraLarge = RoundedCornerShape(Radii.sheet),
 )
@@ -286,6 +380,22 @@ private fun typographyFor(style: ToonStyle): Typography {
     val heading = if (family != null) FontWeight.ExtraBold else FontWeight.SemiBold
     val title = if (family != null) FontWeight.Bold else FontWeight.SemiBold
     val tab = TextStyle(fontFeatureSettings = "tnum")
+    // Retro: pixel titles with a magenta drop shadow, pixel labels, system body text.
+    style.headingFont?.let { hf ->
+        val drop = style.headingShadow?.let { Shadow(it, Offset(4f, 4f), 0f) }
+        fun TextStyle.h(w: FontWeight) = copy(fontFamily = hf, fontWeight = w, shadow = drop, letterSpacing = 0.5.sp)
+        fun TextStyle.l() = copy(fontFamily = style.labelFont ?: fontFamily, letterSpacing = 0.3.sp).merge(tab)
+        return Typography(
+            displayLarge = base.displayLarge.h(FontWeight.Bold), displayMedium = base.displayMedium.h(FontWeight.Bold),
+            displaySmall = base.displaySmall.h(FontWeight.Bold), headlineLarge = base.headlineLarge.h(FontWeight.Bold),
+            headlineMedium = base.headlineMedium.h(FontWeight.Bold), headlineSmall = base.headlineSmall.h(FontWeight.Bold),
+            titleLarge = base.titleLarge.h(FontWeight.Bold),
+            titleMedium = base.titleMedium.copy(fontFamily = hf, fontWeight = FontWeight.SemiBold),
+            titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            bodyLarge = base.bodyLarge, bodyMedium = base.bodyMedium, bodySmall = base.bodySmall.merge(tab),
+            labelLarge = base.labelLarge.l(), labelMedium = base.labelMedium.l(), labelSmall = base.labelSmall.l(),
+        )
+    }
     return Typography(
         displayLarge = base.displayLarge.f(heading),
         displayMedium = base.displayMedium.f(heading),
@@ -305,6 +415,15 @@ private fun typographyFor(style: ToonStyle): Typography {
     )
 }
 
+/** Faint horizontal lines every 6 px, like an old screen: a tiny tile repeated over the whole window. */
+private val Scanlines: Brush by lazy {
+    val tile = ImageBitmap(1, 6).also { bmp ->
+        val c = androidx.compose.ui.graphics.Canvas(bmp)
+        c.drawRect(0f, 4f, 1f, 6f, Paint().apply { color = Color(0x24000000) })
+    }
+    ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
+}
+
 /** Numbers everywhere use tabular figures. */
 val TabularNums = TextStyle(fontFeatureSettings = "tnum")
 
@@ -316,7 +435,9 @@ fun ToonShelfTheme(theme: ToonTheme, content: @Composable () -> Unit) {
             colorScheme = ToonThemes.scheme(theme),
             shapes = shapesFor(style),
             typography = typographyFor(style),
-            content = content,
-        )
+        ) {
+            if (!style.scanlines) content()
+            else androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().drawWithContent { drawContent(); drawRect(Scanlines) }) { content() }
+        }
     }
 }

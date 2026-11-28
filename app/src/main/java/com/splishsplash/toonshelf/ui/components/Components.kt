@@ -107,7 +107,7 @@ fun Modifier.hardShadow(shape: Shape, offset: Dp, color: Color): Modifier =
 @Composable
 fun Modifier.toonEdge(shape: Shape, shadow: Dp = LocalToonStyle.current.hardShadow, border: BorderStroke? = LocalToonStyle.current.outline): Modifier {
     val s = LocalToonStyle.current
-    var m = hardShadow(shape, shadow, s.ink)
+    var m = hardShadow(shape, shadow, s.shadowColor)
     if (border != null) m = m.clip(shape).border(border, shape)
     return m
 }
@@ -167,6 +167,7 @@ fun CoverImage(
         ToonTheme.PAPER -> paperTiles[hash % paperTiles.size] to s.ink
         ToonTheme.PASTEL_DARK -> pastelFor(title).let { lerp(it, Color(0xFF27222C), 0.55f) to lerp(it, Color.White, 0.4f) }
         ToonTheme.PASTEL_LIGHT -> pastelFor(title).let { it to lerp(it, Color(0xFF2B2530), 0.6f) }
+        ToonTheme.RETRO -> pastelFor(title).let { lerp(it, Color(0xFF22163D), 0.65f) to Color(0xFF3EF0FF) }
     }
     Box(
         modifier
@@ -209,7 +210,7 @@ fun DetailCover(title: String, coverUri: String?, sticker: String?, modifier: Mo
             Surface(
                 shape = shape,
                 shadowElevation = if (s.coverGlow) 6.dp else 0.dp,
-                modifier = Modifier.hardShadow(shape, s.coverShadow, s.ink),
+                modifier = Modifier.hardShadow(shape, s.coverShadow, s.shadowColor),
             ) {
                 CoverImage(title, coverUri, width = 200.dp, shape = shape, border = s.coverOutline, initialsSize = 44)
             }
@@ -217,10 +218,10 @@ fun DetailCover(title: String, coverUri: String?, sticker: String?, modifier: Mo
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.primary,
-                    contentColor = s.ink,
+                    contentColor = s.onAccentColor,
                     border = s.outline,
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp).rotate(10f)
-                        .hardShadow(RoundedCornerShape(10.dp), s.smallShadow, s.ink),
+                        .hardShadow(RoundedCornerShape(10.dp), s.smallShadow, s.shadowColor),
                 ) {
                     Text(sticker, Modifier.padding(horizontal = 12.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge)
                 }
@@ -315,7 +316,7 @@ fun ToonCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val s = LocalToonStyle.current
-    val m = modifier.hardShadow(shape, s.hardShadow, s.ink)
+    val m = modifier.hardShadow(shape, s.hardShadow, s.shadowColor)
     if (onClick != null) Surface(onClick = onClick, modifier = m, shape = shape, color = color, border = s.outline, shadowElevation = s.cardElevation) {
         Column(content = content)
     } else Surface(modifier = m, shape = shape, color = color, border = s.outline, shadowElevation = s.cardElevation) {
@@ -354,7 +355,7 @@ fun ToonButton(
 ) {
     val s = LocalToonStyle.current
     val cs = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(Radii.button)
+    val shape = RoundedCornerShape(s.buttonRadius)
     val paper = s.outline != null
     val (container, text) = when (kind) {
         ButtonKind.PRIMARY -> cs.primary to cs.onPrimary
@@ -367,7 +368,7 @@ fun ToonButton(
     val shadow = if (!enabled) 0.dp else if (small || !main) s.smallShadow else s.hardShadow
     Button(
         onClick = onClick,
-        modifier = modifier.hardShadow(shape, shadow, s.ink),
+        modifier = modifier.hardShadow(shape, shadow, s.shadowColor),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.buttonColors(
@@ -444,7 +445,7 @@ fun SpeechBubble(
     if (!s.speechBubbles) { fallback(); return }
     val shape = BubbleShape()
     Surface(
-        modifier = modifier.hardShadow(shape, s.smallShadow, s.ink),
+        modifier = modifier.hardShadow(shape, s.smallShadow, s.shadowColor),
         shape = shape,
         color = MaterialTheme.colorScheme.surface,
         border = s.outline,
@@ -469,7 +470,7 @@ fun Banner(
     val s = LocalToonStyle.current
     val shape = RoundedCornerShape(18.dp)
     Surface(
-        modifier = modifier.fillMaxWidth().hardShadow(shape, s.smallShadow, s.ink),
+        modifier = modifier.fillMaxWidth().hardShadow(shape, s.smallShadow, s.shadowColor),
         shape = shape, color = container, contentColor = content, border = s.outline,
     ) {
         BannerBody(text, progress, actionLabel, onAction, secondLabel, onSecond)
@@ -546,7 +547,7 @@ fun SearchPill(query: String, onChange: (String) -> Unit, placeholder: String, m
 fun AddFab(onClick: () -> Unit, visible: Boolean = true, label: String = "Add") {
     if (!visible) return
     val s = LocalToonStyle.current
-    val shape = RoundedCornerShape(Radii.button + 4.dp)
+    val shape = RoundedCornerShape(s.buttonRadius + 4.dp)
     val paper = s.outline != null
     ExtendedFloatingActionButton(
         onClick = onClick,
@@ -556,7 +557,7 @@ fun AddFab(onClick: () -> Unit, visible: Boolean = true, label: String = "Add") 
         contentColor = MaterialTheme.colorScheme.onPrimary,
         shape = shape,
         elevation = if (paper) FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp) else FloatingActionButtonDefaults.elevation(),
-        modifier = Modifier.hardShadow(shape, s.hardShadow, s.ink).let { m -> s.outline?.let { m.border(it, shape) } ?: m },
+        modifier = Modifier.hardShadow(shape, s.hardShadow, s.shadowColor).let { m -> s.outline?.let { m.border(it, shape) } ?: m },
     )
 }
 
@@ -579,9 +580,9 @@ fun SectionTabs(selected: Section, counts: Map<Section, Int>, onSelect: (Section
 fun ShelfTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val s = LocalToonStyle.current
     val cs = MaterialTheme.colorScheme
-    val outer = RoundedCornerShape(Radii.button + 2.dp)
+    val outer = RoundedCornerShape(s.buttonRadius + 2.dp)
     Row(
-        modifier.fillMaxWidth().hardShadow(outer, s.smallShadow, s.ink).clip(outer)
+        modifier.fillMaxWidth().hardShadow(outer, s.smallShadow, s.shadowColor).clip(outer)
             .background(if (s.outline != null) cs.surface else cs.surfaceVariant)
             .let { m -> s.outline?.let { m.border(it, outer) } ?: m }
             .padding(4.dp),
@@ -589,13 +590,13 @@ fun ShelfTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
     ) {
         labels.forEachIndexed { index, label ->
             val on = index == selected
-            val inner = RoundedCornerShape(Radii.button - 2.dp)
+            val inner = RoundedCornerShape((s.buttonRadius - 2.dp).coerceAtLeast(0.dp))
             Surface(
                 onClick = { onSelect(index) },
                 modifier = Modifier.weight(1f).height(40.dp),
                 shape = inner,
                 color = if (on) (if (s.outline != null) cs.primary else cs.surface) else Color.Transparent,
-                contentColor = if (on) (if (s.outline != null) s.ink else cs.primary) else cs.onSurfaceVariant,
+                contentColor = if (on) (if (s.outline != null) s.onAccentColor else cs.primary) else cs.onSurfaceVariant,
                 border = if (on) s.fineOutline else null,
                 shadowElevation = if (on && s.outline == null) 1.dp else 0.dp,
             ) {

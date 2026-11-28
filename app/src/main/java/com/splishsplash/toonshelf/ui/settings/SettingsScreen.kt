@@ -491,7 +491,7 @@ private fun ThemePreviewCard(t: ToonTheme, selected: Boolean, modifier: Modifier
                 shape = shape,
                 border = if (selected) androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.primary.let { if (outer.outline != null) outer.ink else it })
                 else outer.outline ?: androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth().aspectRatio(0.62f).hardShadow(shape, outer.smallShadow, outer.ink),
+                modifier = Modifier.fillMaxWidth().aspectRatio(0.62f).hardShadow(shape, outer.smallShadow, outer.shadowColor),
             ) {
                 ToonShelfTheme(t) { MiniLibrary() }
             }
@@ -526,7 +526,7 @@ private fun MiniLibrary() {
             val fill = s.rowFill(st, cs.surface, cs.onSurfaceVariant)
             val rowShape = RoundedCornerShape(6.dp)
             Row(
-                Modifier.fillMaxWidth().hardShadow(rowShape, if (s.hardShadow > 0.dp) 2.dp else 0.dp, s.ink)
+                Modifier.fillMaxWidth().hardShadow(rowShape, if (s.hardShadow > 0.dp) 2.dp else 0.dp, s.shadowColor)
                     .clip(rowShape).background(fill.container)
                     .let { m -> edge?.let { m.border(it, rowShape) } ?: m }
                     .padding(4.dp),

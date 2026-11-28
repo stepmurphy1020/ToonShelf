@@ -215,6 +215,11 @@ class AppPrefs(context: Context) {
         _myGames.value.takeIf { it.isNotEmpty() }?.let { mine -> com.splishsplash.toonshelf.data.CardGame.entries.filter { it in mine } }
             ?: com.splishsplash.toonshelf.data.CardGame.entries
 
+    /** Read / Watch as covers in a grid (true) or as rows (false). */
+    private val _posterView = MutableStateFlow(prefs.getBoolean("posterView", false))
+    val posterView: StateFlow<Boolean> = _posterView.asStateFlow()
+    fun setPosterView(on: Boolean) { prefs.edit().putBoolean("posterView", on).apply(); _posterView.value = on }
+
     /** Notify about new chapters and episodes (the daily check runs either way, for the "new" badges). */
     private val _releaseAlerts = MutableStateFlow(prefs.getBoolean("releaseAlerts", false))
     val releaseAlerts: StateFlow<Boolean> = _releaseAlerts.asStateFlow()

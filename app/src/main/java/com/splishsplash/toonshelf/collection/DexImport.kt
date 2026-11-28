@@ -12,10 +12,10 @@ import org.json.JSONObject
  */
 object DexImport {
     /** One card on the page: Dex's id for that copy, the card id, its variant badge and its picture. */
-    data class Tile(val entryId: String, val cardId: String, val variant: String?, val image: String?)
+    data class Tile(val entryId: String, val cardId: String, val variant: String?, val image: String?, val folder: String? = null)
 
     /** One card id + finish, with how many copies were on the page. */
-    data class Entry(val cardId: String, val finish: CardFinish, val quantity: Int, val image: String?, val entryIds: List<String>) {
+    data class Entry(val cardId: String, val finish: CardFinish, val quantity: Int, val image: String?, val entryIds: List<String>, val folder: String? = null) {
         /** Dex numbers Japanese sets `jpn_…`; the Pokémon TCG API only has English cards. */
         val japanese: Boolean get() = cardId.startsWith("jpn_")
         val number: String get() = cardId.substringAfterLast('-')
@@ -31,6 +31,7 @@ object DexImport {
     }
 
     fun collectionUrl(name: String) = "https://app.dextcg.com/public/users/$name/collection"
+    fun folderListUrl(name: String) = "https://app.dextcg.com/public/users/$name/folders"
     fun cardPageUrl(cardId: String) = "https://dextcg.com/cards/$cardId"
 
     /** Dex's card pages refuse anything but a web-page request (asking for JSON gets a 406). */
@@ -56,8 +57,78 @@ object DexImport {
     /** Copies are counted by Dex's per-copy id, so a tile seen twice while scrolling counts once. */
     fun group(tiles: List<Tile>): List<Entry> = tiles
         .distinctBy { it.entryId }
-        .groupBy { it.cardId to finishOf(it.variant) }
-        .map { (k, ts) -> Entry(k.first, k.second, ts.size, ts.firstNotNullOfOrNull { it.image }, ts.map { it.entryId }) }
+        .groupBy { Triple(it.cardId, finishOf(it.variant), it.folder) }
+        .map { (k, ts) -> Entry(k.first, k.second, ts.size, ts.firstNotNullOfOrNull { it.image }, ts.map { it.entryId }, k.third) }
+
+    /** A folder link on the profile ("/users/Name/folders/abc") as a page signed-out visitors can open. */
+    fun folderUrl(href: String): String = when {
+        href.startsWith("http") -> href
+        href.startsWith("/public/") -> "https://app.dextcg.com$href"
+        else -> "https://app.dextcg.com/public" + (if (href.startsWith("/")) href else "/$href")
+    }
+
+    /**
+     * Puts each collection card in the Dex folder it was seen in: the same copy (by Dex's per-copy id)
+     * when folder pages use those ids, else the same card and variant, one copy per sighting. A copy in
+     * several folders goes to the first; copies in none keep no folder.
+     */
+    fun assignFolders(collection: List<Tile>, folders: List<Pair<String, List<Tile>>>): List<Tile> {
+        val byEntry = HashMap<String, String>()
+        val byCard = HashMap<String, ArrayDeque<String>>()
+        for ((name, tiles) in folders) for (t in tiles.distinctBy { it.entryId }) {
+            byEntry.putIfAbsent(t.entryId, name)
+            byCard.getOrPut(t.cardId + "|" + finishOf(t.variant)) { ArrayDeque() }.addLast(name)
+        }
+        val used = HashSet<String>()
+        return collection.distinctBy { it.entryId }.map { t ->
+            val direct = byEntry[t.entryId]
+            if (direct != null) { used += t.entryId; return@map t.copy(folder = direct) }
+            val q = byCard[t.cardId + "|" + finishOf(t.variant)]
+            t.copy(folder = q?.removeFirstOrNull())
+        }
+    }
+
+    /** The folder list's report: {"folders":[[href, name]], "atEnd":bool, "empty":bool}. */
+    data class FolderList(val folders: List<Pair<String, String>>, val atEnd: Boolean, val empty: Boolean)
+
+    fun parseFolders(json: String): FolderList {
+        val t = json.trim()
+        val o = JSONObject(if (t.startsWith("\"")) org.json.JSONArray("[$t]").getString(0) else t)
+        val arr = o.optJSONArray("folders")
+        val list = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+            val f = arr!!.optJSONArray(i) ?: return@mapNotNull null
+            val href = f.optString(0).ifBlank { return@mapNotNull null }
+            href to f.optString(1).trim().ifBlank { "Dex folder ${i + 1}" }
+        }.distinctBy { it.first }
+        return FolderList(list, o.optBoolean("atEnd"), o.optBoolean("empty"))
+    }
+
+    /** Runs on a profile's Folders page: notes every folder link and its name, and scrolls. */
+    const val FOLDERS_SCRIPT = """
+(function(){
+  var seen = window.__toonshelfFolders || (window.__toonshelfFolders = {});
+  var links = document.querySelectorAll('a[href*="/folders/"]');
+  for (var i = 0; i < links.length; i++) {
+    var a = links[i], h = a.getAttribute('href') || '';
+    if (/\/folders\/?(\?.*)?$/.test(h)) continue;
+    var lines = (a.innerText || a.getAttribute('aria-label') || '').split('\n').map(function(s){ return s.trim(); }).filter(function(s){ return s.length > 0; });
+    seen[h] = [h, lines.length ? lines[0] : ''];
+  }
+  var box = null, e = links.length ? links[0] : null;
+  while (e && e !== document.body) {
+    var st = getComputedStyle(e);
+    if (/(auto|scroll)/.test(st.overflowY) && e.scrollHeight > e.clientHeight + 4) { box = e; break; }
+    e = e.parentElement;
+  }
+  var atEnd;
+  if (box) { atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4; box.scrollTop += Math.round(box.clientHeight * 0.85); }
+  else { var d = document.scrollingElement; atEnd = d.scrollTop + window.innerHeight >= d.scrollHeight - 4; window.scrollBy(0, Math.round(window.innerHeight * 0.85)); }
+  var text = document.body ? document.body.innerText : '';
+  var out = []; for (var k in seen) out.push(seen[k]);
+  var empty = out.length === 0 && (text.indexOf('find any folder') >= 0 || text.indexOf('Something went wrong') >= 0);
+  return JSON.stringify({ folders: out, atEnd: atEnd, empty: empty });
+})();
+"""
 
     /** What the page script reports: {"tiles":[[entryId, href, variant, image]], "atEnd":bool, "error":bool}. */
     data class Snapshot(val tiles: List<Tile>, val atEnd: Boolean, val error: Boolean)
@@ -101,7 +172,7 @@ object DexImport {
                     notes = "From Dex (${e.cardId})",
                 )
             }
-            CardDraft(card, binder)
+            CardDraft(card, e.folder ?: binder)
         }
 
     /**

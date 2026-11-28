@@ -32,6 +32,13 @@ class ThemeChoiceTest {
         assertEquals(ToonTheme.PASTEL_LIGHT, ThemeChoice(ToonTheme.PASTEL_LIGHT, false).effective(systemDark = true))
     }
 
+    @Test fun retroArcadeIsOneLook() {
+        val c = ThemeChoice(ToonTheme.RETRO, matchSystem = true)
+        assertEquals(ToonTheme.RETRO, c.effective(systemDark = true))
+        assertEquals(ToonTheme.RETRO, c.effective(systemDark = false))
+        assertFalse(c.matchSwitchEnabled)
+    }
+
     @Test fun storedNamesRoundTrip() {
         ToonTheme.entries.forEach { assertEquals(it, ToonTheme.fromName(it.name)) }
         assertEquals(ToonTheme.PASTEL_LIGHT, ToonTheme.fromName("garbage"))
