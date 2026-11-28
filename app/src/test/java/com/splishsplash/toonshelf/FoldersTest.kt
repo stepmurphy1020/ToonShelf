@@ -62,6 +62,18 @@ class FoldersTest {
         assertNull(tiles.last().binder)
     }
 
+    @Test fun wantedCardsSitInTheirBinderButDontCount() {
+        val want = wanted.copy(binderId = 10)
+        val all = cards - wanted + want
+        assertEquals(listOf(6L), Folders.wantedIn(vintage, all).map { it.id })
+        assertFalse(Folders.cardsIn(vintage, all, folders).any { it.wishlist })
+        assertTrue(Folders.wantedIn(zards, all).isEmpty())
+        val tile = binderSummaries(all, folders, shown = listOf(vintage), withLoose = false).single()
+        assertEquals(1, tile.wanted)
+        assertEquals(302.0, tile.value, 0.001) // the wanted card adds nothing
+        assertEquals(listOf(1L, 3L, 6L), Folders.pockets(Folders.cardsIn(vintage, all, folders) + Folders.wantedIn(vintage, all), 9).filterNotNull().map { it.id }.sorted())
+    }
+
     @Test fun coverPicksChosenCardElseMostValuable() {
         val inVintage = Folders.cardsIn(vintage, cards, folders)
         assertEquals(1L, Folders.cover(vintage, inVintage)!!.id)

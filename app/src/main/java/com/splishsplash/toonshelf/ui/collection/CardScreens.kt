@@ -146,6 +146,7 @@ fun BinderScreen(
     onOpenCard: (Long) -> Unit,
     onAddCard: () -> Unit,
     onOpenBinder: (Long?) -> Unit = {},
+    onAddWanted: () -> Unit = {},
 ) {
     val st by vm.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
@@ -154,6 +155,7 @@ fun BinderScreen(
     var showPages by rememberSaveable { mutableStateOf(true) }
     val binder = st.binders.firstOrNull { it.id == binderId }
     val cards = if (binder == null) Folders.loose(st.cards, st.binders) else Folders.cardsIn(binder, st.cards, st.binders)
+    val wanted = binder?.let { Folders.wantedIn(it, st.cards) }.orEmpty()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -168,7 +170,7 @@ fun BinderScreen(
         Column(Modifier.fillMaxSize().padding(pad)) {
             Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "${cards.sumOf { it.quantity }} cards · ${formatMoney(cards.sumOf { it.totalValue })}",
+                    "${cards.sumOf { it.quantity }} cards · ${formatMoney(cards.sumOf { it.totalValue })}" + if (wanted.isNotEmpty()) " · ${wanted.size} wanted" else "",
                     style = MaterialTheme.typography.titleSmall.merge(TabularNums),
                 )
                 if (binder?.kind == BinderKind.SMART) Text(
@@ -182,8 +184,8 @@ fun BinderScreen(
             }
             when {
                 binder?.kind == BinderKind.GROUP -> GroupContents(st, binder, onOpenBinder, onNewFolder = { newInGroup = true })
-                binder?.kind == BinderKind.BINDER && showPages -> BinderPages(binder, cards, st.readOnly, vm, onOpenCard, onAddCard)
-                else -> CardGrid(cards, st.readOnly, onOpenCard, onAddCard = if (binder?.kind == BinderKind.SMART || st.readOnly) null else onAddCard)
+                binder?.kind == BinderKind.BINDER && showPages -> BinderPages(binder, cards + wanted, st.readOnly, vm, onOpenCard, onAddCard, onAddWanted)
+                else -> CardGrid(cards + wanted, st.readOnly, onOpenCard, onAddCard = if (binder?.kind == BinderKind.SMART || st.readOnly) null else onAddCard)
             }
         }
     }
@@ -280,7 +282,7 @@ private fun androidx.compose.foundation.layout.BoxScope.PocketTags(c: Card) {
  * pocket it should go to (cards swap places); "Use as cover" puts the picked card on the binder's tile.
  */
 @Composable
-private fun BinderPages(binder: Binder, cards: List<Card>, readOnly: Boolean, vm: CollectionViewModel, onOpenCard: (Long) -> Unit, onAddCard: () -> Unit) {
+private fun BinderPages(binder: Binder, cards: List<Card>, readOnly: Boolean, vm: CollectionViewModel, onOpenCard: (Long) -> Unit, onAddCard: () -> Unit, onAddWanted: () -> Unit) {
     val per = binder.pocketsPerPage
     var pockets by remember(cards, per) { mutableStateOf(Folders.pockets(cards, per)) }
     var arranging by remember { mutableStateOf(false) }
@@ -352,10 +354,10 @@ private fun BinderPages(binder: Binder, cards: List<Card>, readOnly: Boolean, vm
                 }
             }
         }
-        if (!readOnly && !arranging) ToonButton(
-            onClick = onAddCard, small = true, kind = ButtonKind.OUTLINED,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth(),
-        ) { Text("+ Add a card here") }
+        if (!readOnly && !arranging) Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToonButton(onClick = onAddCard, small = true, kind = ButtonKind.OUTLINED, modifier = Modifier.weight(1f)) { Text("+ Add a card") }
+            ToonButton(onClick = onAddWanted, small = true, kind = ButtonKind.TONAL, modifier = Modifier.weight(1f)) { Text("+ Add one I want") }
+        }
     }
 }
 
@@ -390,6 +392,9 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
             ToonCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(if (c.wishlist) "On the wishlist" else "Value", style = MaterialTheme.typography.titleSmall)
+                    if (c.wishlist && !st.readOnly) ToonButton(onClick = { vm.gotIt(c) }, small = true, modifier = Modifier.fillMaxWidth()) {
+                        Text("I got it: add it to my collection")
+                    }
                     @Composable fun line(label: String, value: String) = Row {
                         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(value, style = MaterialTheme.typography.bodyMedium.merge(TabularNums), fontWeight = FontWeight.SemiBold)
@@ -646,9 +651,9 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
             purchasePrice = CardCsv.money(f.paid), manualValue = CardCsv.money(f.myValue),
             grader = if (f.graded) f.grader else null, grade = if (f.graded) f.grade.trim().ifEmpty { null } else null,
             certNumber = if (f.graded) f.cert.trim().ifEmpty { null } else null,
-            binderId = if (f.wishlist) null else f.binderId, wishlist = f.wishlist, notes = f.notes.trim(),
+            binderId = f.binderId, wishlist = f.wishlist, notes = f.notes.trim(),
             // Moved to another binder: it takes the next free pocket there.
-            slot = if ((if (f.wishlist) null else f.binderId) == base.binderId) base.slot else null,
+            slot = if (f.binderId == base.binderId) base.slot else null,
             imageUri = f.photo ?: base.imageUri,
             // A different finish on an existing card: its market price follows the finish.
             marketPrice = if (f.base != null && f.base.finish != f.finish) null else base.marketPrice,
@@ -844,7 +849,11 @@ private fun DetailsForm(f: CardForm, binders: List<Binder>, vm: CardEditViewMode
             Text("On my wishlist (don't own it yet)", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Switch(checked = f.wishlist, onCheckedChange = { on -> vm.update { it.copy(wishlist = on) } })
         }
-        if (!f.wishlist) Box {
+        if (f.wishlist && f.binderId != null) Text(
+            "It sits in the binder greyed out until you get it.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Box {
             ToonButton(onClick = { binderMenu = true }, kind = ButtonKind.OUTLINED, small = true) {
                 Text("Binder: " + (binders.firstOrNull { it.id == f.binderId }?.name ?: "none"))
             }

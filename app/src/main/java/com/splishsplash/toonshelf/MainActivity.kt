@@ -198,6 +198,7 @@ fun ToonShelfNav() {
                 onOpenCard = { cid -> nav.navigate("card/$cid") },
                 onAddCard = { nav.navigate("card/edit?id=0&binder=${id ?: -1}") },
                 onOpenBinder = { child -> nav.navigate("binder/${child ?: -1}") },
+                onAddWanted = { nav.navigate("card/edit?id=0&binder=${id ?: -1}&wish=true") },
             )
         }
         composable("card/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->

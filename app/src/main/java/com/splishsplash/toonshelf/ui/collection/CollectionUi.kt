@@ -106,6 +106,7 @@ import kotlinx.coroutines.flow.flowOf
 import com.splishsplash.toonshelf.ui.components.ShelfIcons
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.graphicsLayer
 
 /** Binder colours (soft, readable behind white text-free tiles). */
 val BinderColors = listOf(
@@ -202,10 +203,14 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
 
 /** A card picture at the real card ratio (63 × 88 mm), with a game-coloured placeholder. */
 @Composable
-fun CardImage(card: Card, modifier: Modifier = Modifier, corner: Int = 8) = CardImage(card.name, card.game, card.imageUri ?: card.imageUrl, modifier, corner)
+fun CardImage(card: Card, modifier: Modifier = Modifier, corner: Int = 8) =
+    CardImage(card.name, card.game, card.imageUri ?: card.imageUrl, modifier, corner, greyed = card.wishlist)
+
+/** Black-and-white, for cards you want but don't have yet. */
+private val Greyscale = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
 
 @Composable
-fun CardImage(name: String, game: CardGame, image: String?, modifier: Modifier = Modifier, corner: Int = 8) {
+fun CardImage(name: String, game: CardGame, image: String?, modifier: Modifier = Modifier, corner: Int = 8, greyed: Boolean = false) {
     val s = LocalToonStyle.current
     val shape = RoundedCornerShape(corner.dp)
     val tint = gameColor(game)
@@ -216,7 +221,13 @@ fun CardImage(name: String, game: CardGame, image: String?, modifier: Modifier =
         contentAlignment = Alignment.Center,
     ) {
         Text(initialsOf(name), color = lerp(tint, Color.Black, 0.35f), fontWeight = FontWeight.Bold)
-        coverModel(image)?.let { AsyncImage(model = it, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        coverModel(image)?.let {
+            AsyncImage(
+                model = it, contentDescription = name, contentScale = ContentScale.Crop,
+                colorFilter = if (greyed) Greyscale else null,
+                modifier = Modifier.fillMaxSize().let { m -> if (greyed) m.graphicsLayer { alpha = 0.45f } else m },
+            )
+        }
     }
 }
 
@@ -544,7 +555,10 @@ fun BinderTile(t: BinderSummary, modifier: Modifier, onClick: () -> Unit) {
                         BinderKind.SMART -> "Smart · "
                         else -> ""
                     }
-                    Text("$kindLine${t.cards} card${if (t.cards == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "$kindLine${t.cards} card${if (t.cards == 1) "" else "s"}" + if (t.wanted > 0) " · ${t.wanted} wanted" else "",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Text(formatMoney(t.value), style = MaterialTheme.typography.labelLarge.merge(TabularNums))
                 }
             }

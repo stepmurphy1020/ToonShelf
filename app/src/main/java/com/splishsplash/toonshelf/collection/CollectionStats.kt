@@ -6,7 +6,7 @@ import com.splishsplash.toonshelf.data.CardGame
 
 // Pure summaries for the Collection tab (yours or a friend's); unit-tested on the JVM.
 
-data class BinderSummary(val binder: Binder?, val cards: Int, val value: Double, val cover: Card?, val folders: Int = 0)
+data class BinderSummary(val binder: Binder?, val cards: Int, val value: Double, val cover: Card?, val folders: Int = 0, val wanted: Int = 0)
 
 data class SetProgress(
     val game: CardGame,
@@ -52,7 +52,10 @@ fun summarize(cards: List<Card>): CollectionSummary {
 fun binderSummaries(cards: List<Card>, binders: List<Binder>, shown: List<Binder> = Folders.topLevel(binders), withLoose: Boolean = true): List<BinderSummary> {
     val known = shown.map { b ->
         val list = Folders.cardsIn(b, cards, binders)
-        BinderSummary(b, list.sumOf { it.quantity }, list.sumOf { it.totalValue }, Folders.cover(b, list), Folders.childrenOf(b, binders).size)
+        BinderSummary(
+            b, list.sumOf { it.quantity }, list.sumOf { it.totalValue }, Folders.cover(b, list), Folders.childrenOf(b, binders).size,
+            wanted = Folders.wantedIn(b, cards).size,
+        )
     }
     val loose = Folders.loose(cards, binders)
     return known + if (withLoose && loose.isNotEmpty()) listOf(

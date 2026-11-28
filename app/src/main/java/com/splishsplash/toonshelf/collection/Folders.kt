@@ -104,6 +104,10 @@ object Folders {
             childrenOf(folder, folders).flatMap { cardsIn(it, cards, folders, depth + 1) }.distinctBy { it.id }
     }
 
+    /** Cards you want, placed in this binder's pockets (shown greyed out until you get them). */
+    fun wantedIn(folder: Binder, cards: List<Card>): List<Card> =
+        if (folder.kind == BinderKind.BINDER) cards.filter { it.wishlist && it.binderId == folder.id } else emptyList()
+
     fun childrenOf(group: Binder, folders: List<Binder>): List<Binder> =
         folders.filter { it.parentId == group.id && it.id != group.id }
 
