@@ -91,9 +91,13 @@ import com.splishsplash.toonshelf.ui.components.ToonCard
 import com.splishsplash.toonshelf.ui.components.ToonChip
 import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
 import com.splishsplash.toonshelf.ui.theme.Radii
+import kotlinx.coroutines.launch
 
 @Composable
 fun ImportScreen(vm: ImportViewModel, onClose: () -> Unit, onDone: () -> Unit) {
+    // Shared with the bottom bar, so "Show me" can jump to the rows that need a score.
+    val previewList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     val ui by vm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -129,11 +133,13 @@ fun ImportScreen(vm: ImportViewModel, onClose: () -> Unit, onDone: () -> Unit) {
         bottomBar = {
             if (ui.previewing) Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
                 Column(Modifier.navigationBarsPadding().padding(16.dp)) {
-                    if (ui.unresolvedScores > 0) Text(
-                        "Pick a score for ${ui.unresolvedScores} merged row${if (ui.unresolvedScores == 1) "" else "s"} first",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
+                    if (ui.unresolvedScores > 0) Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Pick a score for ${ui.unresolvedScores} merged row${if (ui.unresolvedScores == 1) "" else "s"} first. They're at the top of the list.",
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary,
+                        )
+                        TextButton(onClick = { scrollScope.launch { previewList.animateScrollToItem(PREVIEW_HEADER_ITEMS) } }) { Text("Show me") }
+                    }
                     ToonButton(
                         onClick = vm::runImport,
                         enabled = !ui.busy && ui.toImport > 0 && ui.unresolvedScores == 0,
@@ -145,11 +151,14 @@ fun ImportScreen(vm: ImportViewModel, onClose: () -> Unit, onDone: () -> Unit) {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             if (!ui.previewing) InputStep(ui, vm, onChooseFile = { picker.launch(arrayOf("*/*")) })
-            else PreviewStep(ui, vm)
+            else PreviewStep(ui, vm, previewList)
             if (ui.busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
 }
+
+/** Items above the rows in the preview list (summary, options card, select all). */
+private const val PREVIEW_HEADER_ITEMS = 3
 
 /** Above this many characters, a list is summarised instead of shown in the text box. */
 private const val LARGE_TEXT = 20_000
@@ -212,11 +221,15 @@ private fun InputStep(ui: ImportUi, vm: ImportViewModel, onChooseFile: () -> Uni
 }
 
 @Composable
-private fun PreviewStep(ui: ImportUi, vm: ImportViewModel) {
+private fun PreviewStep(ui: ImportUi, vm: ImportViewModel, listState: androidx.compose.foundation.lazy.LazyListState) {
     var editing by remember { mutableStateOf<PlanRow?>(null) }
     val s = ImportPlanner.summary(ui.rows)
+    // Merged rows whose scores differ block the import until you pick one, so they're listed first.
+    val needsPick = ui.rows.filter { it.included && it.needsScorePick }
+    val rest = ui.rows.filter { !(it.included && it.needsScorePick) }
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -293,7 +306,24 @@ private fun PreviewStep(ui: ImportUi, vm: ImportViewModel) {
                 TextButton(onClick = { vm.setAll(false) }) { Text("None") }
             }
         }
-        items(ui.rows, key = { it.rowId }) { row ->
+        if (needsPick.isNotEmpty()) {
+            item(key = "needs-pick") {
+                Text(
+                    "Needs your pick (${needsPick.size}): these titles were merged and their scores differ",
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+            items(needsPick, key = { it.rowId }) { row ->
+                PreviewRow(
+                    row, ui.defaultStatus,
+                    onToggle = { vm.toggle(row.rowId) },
+                    onEdit = { editing = row },
+                    onPickScore = { vm.pickScore(row.rowId, it) },
+                )
+            }
+            item(key = "everything-else") { Text("Everything else", style = MaterialTheme.typography.titleSmall) }
+        }
+        items(rest, key = { it.rowId }) { row ->
             PreviewRow(
                 row, ui.defaultStatus,
                 onToggle = { vm.toggle(row.rowId) },
