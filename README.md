@@ -41,6 +41,9 @@
   copies, graded slabs (PSA, BGS, CGC…), what you paid, collection value, wishlist and set completion. Import CSV
   exports from ManaBox, Collectr, CollX, TCGplayer and spreadsheets, or read a public Dex profile straight from its link.
   Prices refresh daily.
+- **Expansions, Pokédex and rarities.** Browse every set of Pokémon, Magic, Yu-Gi-Oh! and One Piece with your
+  completion, open a set to see which cards you're missing, fill a Pokédex with the Pokémon you have cards of, and see
+  how many cards of each rarity you own. Pick the games you collect in Settings.
 - **Card prices over time.** Price history charts for each card and the whole collection, the biggest price moves
   over 7 and 30 days, and alerts when a card rises or falls to a price you set.
 - **Trading.** Mark cards up for trade, share your trade list, and see which of a friend's trade cards are on your

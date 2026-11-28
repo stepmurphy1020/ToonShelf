@@ -201,6 +201,20 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("shareName", null).orEmpty()
         set(v) { prefs.edit().putString("shareName", v.trim()).apply() }
 
+    /** The card games you collect; empty = all of them. Narrows Add card, the scanner, Expansions and the Collection tab's sections. */
+    private val _myGames = MutableStateFlow(
+        prefs.getStringSet("myGames", emptySet())!!.mapNotNull { n -> com.splishsplash.toonshelf.data.CardGame.entries.firstOrNull { it.name == n } }.toSet()
+    )
+    val myGames: StateFlow<Set<com.splishsplash.toonshelf.data.CardGame>> = _myGames.asStateFlow()
+    fun setMyGames(games: Set<com.splishsplash.toonshelf.data.CardGame>) {
+        prefs.edit().putStringSet("myGames", games.map { it.name }.toSet()).apply()
+        _myGames.value = games
+    }
+    /** The games to offer: yours, or every game when none are picked. */
+    fun gamesShown(): List<com.splishsplash.toonshelf.data.CardGame> =
+        _myGames.value.takeIf { it.isNotEmpty() }?.let { mine -> com.splishsplash.toonshelf.data.CardGame.entries.filter { it in mine } }
+            ?: com.splishsplash.toonshelf.data.CardGame.entries
+
     /** Notify about new chapters and episodes (the daily check runs either way, for the "new" badges). */
     private val _releaseAlerts = MutableStateFlow(prefs.getBoolean("releaseAlerts", false))
     val releaseAlerts: StateFlow<Boolean> = _releaseAlerts.asStateFlow()

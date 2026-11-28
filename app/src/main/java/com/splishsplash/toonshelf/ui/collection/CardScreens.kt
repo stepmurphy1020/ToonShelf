@@ -709,6 +709,10 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
     private var saved = false
 
     private fun lastGame(): String? = c.appContext.getSharedPreferences("cards", 0).getString("lastGame", null)
+        ?.takeIf { n -> c.prefs.myGames.value.isEmpty() || c.prefs.myGames.value.any { it.name == n } }
+        ?: c.prefs.myGames.value.minByOrNull { it.ordinal }?.name
+    /** The games offered in the chips: yours, or all. */
+    val games: List<CardGame> get() = c.prefs.gamesShown()
 
     private fun formOf(k: Card) = CardForm(
         id = k.id, game = k.game, name = k.name, setName = k.setName.orEmpty(), setCode = k.setCode.orEmpty(),
@@ -873,7 +877,7 @@ private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEd
         item(span = { GridItemSpan(3) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CardGame.entries.forEach { g -> ToonChip(selected = f.game == g, onClick = { vm.setGame(g) }, label = g.label) }
+                    (vm.games + f.game).distinct().sortedBy { it.ordinal }.forEach { g -> ToonChip(selected = f.game == g, onClick = { vm.setGame(g) }, label = g.label) }
                 }
                 if (f.game.hasDatabase) {
                     OutlinedTextField(

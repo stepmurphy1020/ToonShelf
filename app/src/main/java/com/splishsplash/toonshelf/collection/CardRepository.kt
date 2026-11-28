@@ -372,6 +372,84 @@ class CardRepository(
         if (fixed > 0) { onChanged(); linkInBackground() }
     }
 
+    // ------------------------------------------------------------------ expansions and Pokédex
+
+    /** A file kept up to date at most once a week; the old copy is used when offline. */
+    private suspend fun weekly(name: String, label: String, url: String): String? = withContext(Dispatchers.IO) {
+        val f = File(imageDir, name)
+        val stale = !f.exists() || System.currentTimeMillis() - f.lastModified() > TimeUnit.DAYS.toMillis(7)
+        if (stale) runCatching { Http.fetch(label, url)?.let { f.writeText(it, Charsets.UTF_8) } }
+        if (f.exists()) f.readText(Charsets.UTF_8) else null
+    }
+
+    /** Every expansion of [game], newest first. Empty when offline with nothing saved yet. */
+    suspend fun expansions(game: CardGame): List<Expansion> = withContext(Dispatchers.IO) {
+        val list = runCatching {
+            when (game) {
+                CardGame.POKEMON -> weekly("sets-pokemon.json", "Pokémon TCG API", "https://api.pokemontcg.io/v2/sets?pageSize=250&orderBy=-releaseDate")?.let(Expansions::parsePokemon)
+                CardGame.MAGIC -> weekly("sets-magic.json", "Scryfall", "https://api.scryfall.com/sets")?.let(Expansions::parseMagic)
+                CardGame.YUGIOH -> weekly("ygo-sets.json", "YGOPRODeck", "https://db.ygoprodeck.com/api/v7/cardsets.php")?.let(Expansions::parseYugioh)
+                CardGame.ONE_PIECE -> Expansions.onePiece(onePiece.cards())
+                else -> null
+            }
+        }.getOrNull().orEmpty()
+        Expansions.sorted(list)
+    }
+
+    private val setCache = java.util.concurrent.ConcurrentHashMap<String, List<CardResult>>()
+
+    /** Every card in a set, in number order (fetched once per session). */
+    suspend fun expansionCards(e: Expansion): List<CardResult> {
+        val key = e.game.name + "|" + e.id
+        setCache[key]?.let { return it }
+        val list = withContext(Dispatchers.IO) {
+            when (e.game) {
+                CardGame.POKEMON -> {
+                    val out = ArrayList<CardResult>()
+                    var page = 1
+                    while (page <= 4) {
+                        val json = paced(CardGame.POKEMON) { Http.fetch("Pokémon TCG API", "https://api.pokemontcg.io/v2/cards?q=${Http.enc("set.id:${e.id}")}&pageSize=250&page=$page") } ?: break
+                        val got = PokemonCards.parseList(json)
+                        out += got
+                        if (got.size < 250) break
+                        page++
+                    }
+                    out
+                }
+                CardGame.MAGIC -> {
+                    val out = ArrayList<CardResult>()
+                    var url: String? = "https://api.scryfall.com/cards/search?q=${Http.enc("e:${e.id.lowercase()}")}&unique=prints&order=set"
+                    var pages = 0
+                    while (url != null && pages < 6) {
+                        val json = paced(CardGame.MAGIC) { Http.fetch("Scryfall", url!!) } ?: break
+                        out += ScryfallCards.parseList(json)
+                        val o = org.json.JSONObject(json)
+                        url = if (o.optBoolean("has_more")) o.optString("next_page").ifEmpty { null } else null
+                        pages++
+                    }
+                    out
+                }
+                CardGame.YUGIOH -> paced(CardGame.YUGIOH) { Http.fetch("YGOPRODeck", "https://db.ygoprodeck.com/api/v7/cardinfo.php?cardset=${Http.enc(e.name)}") }
+                    ?.let(YgoCards::parseList).orEmpty().filter { it.setName.equals(e.name, ignoreCase = true) }
+                CardGame.ONE_PIECE -> onePiece.cards().filter { it.setCode == e.id }
+                else -> emptyList()
+            }
+        }
+        val sorted = Expansions.byNumber(list)
+        if (sorted.isNotEmpty()) setCache[key] = sorted
+        return sorted
+    }
+
+    /** All Pokémon, in National Pokédex order (from PokéAPI, refreshed weekly). */
+    suspend fun pokedex(): List<DexEntry> =
+        weekly("pokedex.json", "PokéAPI", "https://pokeapi.co/api/v2/pokemon-species?limit=2000")?.let { runCatching { Pokedex.parse(it) }.getOrNull() }.orEmpty()
+
+    /** A card from a set's list straight onto your wishlist (or into your collection). */
+    suspend fun addFromResult(r: CardResult, wishlist: Boolean): Long {
+        val card = r.toCard(r.finishes.first()).copy(wishlist = wishlist)
+        return add(card)
+    }
+
     private val infoCache = java.util.concurrent.ConcurrentHashMap<String, CardResult>()
 
     /** The database's full entry for a card (details, variants, marketplace prices); cached for this session. */

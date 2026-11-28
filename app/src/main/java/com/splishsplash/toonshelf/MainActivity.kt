@@ -69,6 +69,12 @@ import com.splishsplash.toonshelf.ui.settings.SettingsViewModel
 import com.splishsplash.toonshelf.ui.suggestions.SuggestionsScreen
 import com.splishsplash.toonshelf.ui.suggestions.SuggestionsViewModel
 import com.splishsplash.toonshelf.ui.theme.ToonShelfTheme
+import com.splishsplash.toonshelf.ui.collection.ExpansionsScreen
+import com.splishsplash.toonshelf.ui.collection.ExpansionsViewModel
+import com.splishsplash.toonshelf.ui.collection.SetScreen
+import com.splishsplash.toonshelf.ui.collection.SetViewModel
+import com.splishsplash.toonshelf.ui.collection.PokedexScreen
+import com.splishsplash.toonshelf.ui.collection.PokedexViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -174,6 +180,8 @@ fun ToonShelfNav() {
                 onAddCard = { nav.navigate("card/edit?id=0") },
                 onImportCards = { nav.navigate("cards/import") },
                 onScanCards = { nav.navigate("card/scan") },
+                onExpansions = { nav.navigate("expansions") },
+                onPokedex = { nav.navigate("pokedex") },
             )
         }
         composable("friend/{owner}", arguments = listOf(navArgument("owner") { type = NavType.StringType })) { entry ->
@@ -247,6 +255,29 @@ fun ToonShelfNav() {
         }
         composable("cards/import") {
             CardImportScreen(vm = containerViewModel { CardImportViewModel(it) }, onClose = { nav.popBackStack() }, onDex = { nav.navigate("cards/dex") })
+        }
+        composable("expansions") {
+            ExpansionsScreen(
+                vm = containerViewModel { ExpansionsViewModel(it) },
+                onBack = { nav.popBackStack() },
+                onOpenSet = { g, id -> nav.navigate("expansion/${g.name}/${android.net.Uri.encode(id)}") },
+            )
+        }
+        composable(
+            "expansion/{game}/{id}",
+            arguments = listOf(navArgument("game") { type = NavType.StringType }, navArgument("id") { type = NavType.StringType }),
+        ) { entry ->
+            val g = com.splishsplash.toonshelf.data.CardGame.fromName(entry.arguments!!.getString("game"))
+            val id = entry.arguments!!.getString("id")!!
+            SetScreen(
+                vm = containerViewModel("set-${g.name}-$id") { SetViewModel(it, g, id) },
+                onBack = { nav.popBackStack() },
+                onOpenCard = { cid -> nav.navigate("card/$cid") },
+                onAddPicked = { nav.navigate("card/edit?id=0") },
+            )
+        }
+        composable("pokedex") {
+            PokedexScreen(vm = containerViewModel { PokedexViewModel(it) }, onBack = { nav.popBackStack() }, onOpenCard = { cid -> nav.navigate("card/$cid") })
         }
         composable("cards/dex") {
             DexImportScreen(vm = containerViewModel { DexImportViewModel(it) }, onClose = { nav.popBackStack("library", inclusive = false) })

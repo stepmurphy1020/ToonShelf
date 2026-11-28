@@ -108,6 +108,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.graphicsLayer
 import com.splishsplash.toonshelf.collection.CardResult
+import com.splishsplash.toonshelf.collection.rarityCounts
 
 /** Binder colours (soft, readable behind white text-free tiles). */
 val BinderColors = listOf(
@@ -204,6 +205,8 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     fun setAlerts(card: Card, above: Double?, below: Double?) = viewModelScope.launch { c.cards.update(card.copy(alertAbove = above, alertBelow = below)) }
     fun setTrade(card: Card, on: Boolean) = viewModelScope.launch { c.cards.update(card.copy(forTrade = on)) }
     val shareName: String get() = c.prefs.shareName
+    /** Your games (empty = all); a friend's collection shows everything. */
+    val myGames: StateFlow<Set<CardGame>> = if (ownerId == null) c.prefs.myGames else MutableStateFlow(emptySet())
 
     fun addFolder(b: Binder) = viewModelScope.launch { c.cards.addFolder(b) }
     fun updateFolder(b: Binder) = viewModelScope.launch { c.cards.updateBinder(b) }
@@ -290,7 +293,7 @@ fun CardRow(card: Card, onClick: () -> Unit, trailing: @Composable () -> Unit = 
 // ============================================================================ the tab
 
 enum class CollectionView(val label: String) {
-    OVERVIEW("Overview"), BINDERS("Binders"), CARDS("All cards"), SETS("Sets"), MOVERS("Price moves"), TRADE("Trade"), WISHLIST("Wishlist")
+    OVERVIEW("Overview"), BINDERS("Binders"), CARDS("All cards"), SETS("Sets"), RARITIES("Rarities"), MOVERS("Price moves"), TRADE("Trade"), WISHLIST("Wishlist")
 }
 
 /**
@@ -306,6 +309,8 @@ fun CollectionPane(
     onAddCard: () -> Unit = {},
     onImport: () -> Unit = {},
     onScan: () -> Unit = {},
+    onExpansions: () -> Unit = {},
+    onPokedex: () -> Unit = {},
 ) {
     val st by vm.state.collectAsStateWithLifecycle()
     val link by vm.link.collectAsStateWithLifecycle()
@@ -317,6 +322,8 @@ fun CollectionPane(
     var sort by rememberSaveable { mutableIntStateOf(0) }
     var newBinder by remember { mutableStateOf(false) }
     var month by rememberSaveable { mutableStateOf(false) }
+    var openRarity by rememberSaveable { mutableStateOf<String?>(null) }
+    val myGames by vm.myGames.collectAsStateWithLifecycle()
     val moves by vm.movers.collectAsStateWithLifecycle()
     val matches by vm.matches.collectAsStateWithLifecycle()
     val history by vm.valueHistory.collectAsStateWithLifecycle()
@@ -380,11 +387,24 @@ fun CollectionPane(
                         item { QuickAction(ShelfIcons.Trade, "Trade") { open(CollectionView.TRADE) } }
                         if (!st.readOnly) item { QuickAction(ShelfIcons.Trend, "Price moves") { open(CollectionView.MOVERS) } }
                         item { QuickAction(ShelfIcons.Heart, "Wishlist") { open(CollectionView.WISHLIST) } }
-                        item { QuickAction(ShelfIcons.Sets, "Sets") { open(CollectionView.SETS) } }
+                        item { QuickAction(ShelfIcons.Sets, "Expansions", onExpansions) }
+                        if (!st.readOnly && (myGames.isEmpty() || CardGame.POKEMON in myGames)) item { QuickAction(ShelfIcons.Grid, "Pokédex", onPokedex) }
+                        item { QuickAction(ShelfIcons.Sets, "My sets") { open(CollectionView.SETS) } }
+                        item { QuickAction(ShelfIcons.Trend, "Rarities") { open(CollectionView.RARITIES) } }
                         if (!st.readOnly) item { QuickAction(ShelfIcons.Import, "Import", onImport) }
                     }
                 }
                 val owned = st.cards.filter { !it.wishlist }
+                // One row per game when you collect more than one.
+                val gamesHere = st.summary.games.filter { myGames.isEmpty() || it in myGames }
+                if (gamesHere.size > 1) gamesHere.forEach { g ->
+                    val mine = owned.filter { it.game == g }
+                    if (mine.isNotEmpty()) item(key = "game-${g.name}") {
+                        Shelf(ShelfIcons.Collection, "${g.label} · ${formatMoney(mine.sumOf { it.totalValue })}", onViewAll = { game = g.name; open(CollectionView.CARDS, CardSort.RECENT) }) {
+                            items(sortCards(mine, CardSort.RECENT).take(15), key = { "g" + it.id }) { c -> CardThumb(c) { onOpenCard(c.id) } }
+                        }
+                    }
+                }
                 item(key = "recent") {
                     Shelf(ShelfIcons.Collection, "Recently added", onViewAll = { open(CollectionView.CARDS, CardSort.RECENT) }) {
                         items(sortCards(owned, CardSort.RECENT).take(15), key = { "r" + it.id }) { c -> CardThumb(c) { onOpenCard(c.id) } }
@@ -455,6 +475,32 @@ fun CollectionPane(
                 val sets = st.sets.filter { selectedGame == null || it.game == selectedGame }
                 if (sets.isEmpty()) item { Text("Cards with a set show their progress here.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(sets, key = { it.game.name + it.setKey }) { s -> SetRow(s) }
+            }
+            CollectionView.RARITIES -> {
+                val counts = rarityCounts(shownCards)
+                if (counts.isEmpty()) item { Text("Cards with a rarity show up here.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                counts.forEach { (g, list) ->
+                    item(key = "rh-${g.name}") {
+                        Text("${g.label} · ${list.sumOf { it.second }} cards", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    items(list, key = { "r-${g.name}-${it.first}" }) { (rarity, n) ->
+                        val key = g.name + "|" + rarity
+                        ToonCard(onClick = { openRarity = if (openRarity == key) null else key }) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(rarity, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                    Text("$n", style = MaterialTheme.typography.titleMedium.merge(TabularNums), fontWeight = FontWeight.Bold)
+                                }
+                                ProgressTrack(n.toFloat() / list.maxOf { it.second }, gameColor(g), height = 5.dp)
+                                if (openRarity == key) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(sortCards(shownCards.filter { !it.wishlist && it.game == g && (it.rarity?.trim()?.ifEmpty { null } ?: "Unknown") == rarity }, CardSort.VALUE), key = { "rc" + it.id }) { c ->
+                                        CardThumb(c) { onOpenCard(c.id) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             CollectionView.MOVERS -> {
                 item(key = "moversWindow") {

@@ -133,6 +133,8 @@ fun LibraryScreen(
     onAddCard: () -> Unit,
     onImportCards: () -> Unit,
     onScanCards: () -> Unit = {},
+    onExpansions: () -> Unit = {},
+    onPokedex: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val friends by friendsVm.friends.collectAsStateWithLifecycle()
@@ -283,7 +285,7 @@ fun LibraryScreen(
             return@Scaffold
         }
         if (collectionTab) {
-            CollectionPane(collectionVm, Modifier.padding(pad), onOpenBinder, onOpenCard, onAddCard, onImportCards, onScanCards)
+            CollectionPane(collectionVm, Modifier.padding(pad), onOpenBinder, onOpenCard, onAddCard, onImportCards, onScanCards, onExpansions, onPokedex)
             return@Scaffold
         }
         val sectionEmpty = state.loaded && (state.sectionTotals[section] ?: 0) == 0

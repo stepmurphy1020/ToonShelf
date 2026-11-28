@@ -80,5 +80,13 @@ object ShelfIcons {
         listOf("M12 19.5S4 14.8 4 9.3A4 4 0 0 1 12 7.5A4 4 0 0 1 20 9.3C20 14.8 12 19.5 12 19.5Z"),
     )
     val Sets = icon("Sets", false, emptyList(), listOf("M4 6.5H20", "M4 12H20", "M4 17.5H13", "M17 17.5H20"))
+    /** A grid of entries, for the Pokédex. */
+    val Grid = icon(
+        "Grid", false, emptyList(),
+        listOf(
+            "M5 4H9A1 1 0 0 1 10 5V9A1 1 0 0 1 9 10H5A1 1 0 0 1 4 9V5A1 1 0 0 1 5 4Z", "M15 4H19A1 1 0 0 1 20 5V9A1 1 0 0 1 19 10H15A1 1 0 0 1 14 9V5A1 1 0 0 1 15 4Z",
+            "M5 14H9A1 1 0 0 1 10 15V19A1 1 0 0 1 9 20H5A1 1 0 0 1 4 19V15A1 1 0 0 1 5 14Z", "M17 14V20", "M14 17H20",
+        ),
+    )
     val Plus = icon("Add", false, emptyList(), listOf("M12 5V19", "M5 12H19"))
 }

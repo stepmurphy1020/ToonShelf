@@ -95,6 +95,7 @@ class ScanViewModel(private val c: AppContainer) : ViewModel() {
     val phase: StateFlow<Phase> = _phase.asStateFlow()
 
     private val prefs = c.appContext.getSharedPreferences("cards", 0)
+    val games: List<CardGame> get() = c.prefs.gamesShown()
     private val _hint = MutableStateFlow(prefs.getString("scanHint", null)?.let { CardGame.fromName(it) })
     /** The game picked on screen; null = work it out from the card. */
     val hint: StateFlow<CardGame?> = _hint.asStateFlow()
@@ -224,7 +225,7 @@ private fun HintChips(vm: ScanViewModel) {
     val hint by vm.hint.collectAsStateWithLifecycle()
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { ToonChip(selected = hint == null, onClick = { vm.setHint(null) }, label = "Any") }
-        items(CardGame.entries.filter { it != CardGame.OTHER }) { g -> ToonChip(selected = hint == g, onClick = { vm.setHint(g) }, label = g.label) }
+        items(vm.games.filter { it != CardGame.OTHER }) { g -> ToonChip(selected = hint == g, onClick = { vm.setHint(g) }, label = g.label) }
     }
 }
 

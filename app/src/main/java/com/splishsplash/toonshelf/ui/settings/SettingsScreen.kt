@@ -318,6 +318,25 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
             // Collection
             Spacer(Modifier.height(4.dp))
             Text("Collection", style = MaterialTheme.typography.titleMedium)
+            val myGames by vm.c.prefs.myGames.collectAsStateWithLifecycle()
+            ToonCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Games I collect", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Add card, the scanner, Expansions and the Collection tab's sections show only these. Pick none to see every game.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.splishsplash.toonshelf.data.CardGame.entries.forEach { g ->
+                            com.splishsplash.toonshelf.ui.components.ToonChip(
+                                selected = g in myGames,
+                                onClick = { vm.c.prefs.setMyGames(if (g in myGames) myGames - g else myGames + g) },
+                                label = g.label,
+                            )
+                        }
+                    }
+                }
+            }
             val psaToken by vm.c.prefs.psaToken.collectAsStateWithLifecycle()
             KeyField(
                 saved = psaToken, label = "PSA API token",
