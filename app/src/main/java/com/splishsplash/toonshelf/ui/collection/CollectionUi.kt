@@ -224,6 +224,23 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
             .plus(DeckCard(card.name, 1, card.setName, card.number, card.sourceId, image)).encode()))
     }
     suspend fun loadPokedex() = c.cards.pokedex()
+
+    /** A smart folder's database lookup, kept for this session so reopening the folder is instant. */
+    fun cachedMissing(rule: SmartRule): List<com.splishsplash.toonshelf.collection.CardResult>? = missingCache[missingKey(rule)]
+    suspend fun lookUpMissing(rule: SmartRule): Result<List<com.splishsplash.toonshelf.collection.CardResult>> {
+        val game = rule.game ?: return Result.success(emptyList())
+        return runCatching { c.cards.search(game, rule.name.trim()) }
+            .onSuccess { missingCache[missingKey(rule)] = it }
+            .recoverCatching { e -> throw java.io.IOException(if (e is java.io.IOException) com.splishsplash.toonshelf.online.Http.explain(e, game.label + " lookup") else "Lookup failed.") }
+    }
+    private fun missingKey(rule: SmartRule) = rule.game?.name + "|" + rule.name.trim().lowercase()
+    /** Opens the Add card form on this printing (the caller navigates). */
+    fun offerAdd(r: com.splishsplash.toonshelf.collection.CardResult) = c.cards.offerScan(com.splishsplash.toonshelf.collection.PendingScan.Pick(r))
+    fun want(r: com.splishsplash.toonshelf.collection.CardResult, done: () -> Unit) = viewModelScope.launch { c.cards.addFromResult(r, wishlist = true); done() }
+
+    private companion object {
+        val missingCache = java.util.concurrent.ConcurrentHashMap<String, List<com.splishsplash.toonshelf.collection.CardResult>>()
+    }
     fun updateFolder(b: Binder) = viewModelScope.launch { c.cards.updateBinder(b) }
     fun deleteBinder(b: Binder) = viewModelScope.launch { c.cards.deleteBinder(b) }
     fun setCover(b: Binder, card: Card?) = viewModelScope.launch { c.cards.updateBinder(b.copy(coverCardId = card?.id)) }
@@ -915,6 +932,17 @@ private fun SmartRuleFields(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Wishlist cards instead of owned", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         androidx.compose.material3.Switch(checked = rule.wishlist, onCheckedChange = { onRule(rule.copy(wishlist = it)) })
+    }
+    if (!rule.wishlist) Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Show cards I don't have yet", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                if (rule.game?.hasDatabase == true && rule.name.isNotBlank()) "Greyed out, looked up in the ${rule.game.label} card database."
+                else "Greyed out, from the card database. Pick a game and fill in a name to use this.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        androidx.compose.material3.Switch(checked = rule.showMissing, onCheckedChange = { onRule(rule.copy(showMissing = it)) })
     }
 }
 

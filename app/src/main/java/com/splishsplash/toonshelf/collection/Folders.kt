@@ -28,7 +28,27 @@ data class SmartRule(
     val minValue: Double? = null,
     val maxValue: Double? = null,
     val wishlist: Boolean = false,
+    /** Also show the printings you don't have yet (greyed), from the card database. */
+    val showMissing: Boolean = true,
 ) {
+    /** The card database can fill in what you're missing: needs a game with a database and a card name. */
+    val looksUpMissing: Boolean get() = showMissing && !wishlist && game?.hasDatabase == true && name.isNotBlank()
+
+    /** Whether a database printing fits the rules (the ones a printing can be checked against). */
+    fun fits(r: CardResult): Boolean {
+        fun has(field: String?, want: String) = want.isBlank() || field?.contains(want.trim(), ignoreCase = true) == true
+        if (game != null && r.game != game) return false
+        if (!has(r.name, name)) return false
+        if (!(has(r.setName, set) || (set.isNotBlank() && has(r.setCode, set)))) return false
+        if (!has(r.rarity, rarity)) return false
+        if (finish != null && finish !in r.finishes) return false
+        if (graded == true) return false
+        val v = r.priceFor(finish ?: r.finishes.first())
+        if (minValue != null && (v == null || v < minValue)) return false
+        if (maxValue != null && (v == null || v > maxValue)) return false
+        return true
+    }
+
     fun matches(c: Card): Boolean {
         fun has(field: String?, want: String) = want.isBlank() || field?.contains(want.trim(), ignoreCase = true) == true
         if (c.wishlist != wishlist) return false
@@ -73,6 +93,7 @@ data class SmartRule(
         minValue?.let { put("minValue", it) }
         maxValue?.let { put("maxValue", it) }
         if (wishlist) put("wishlist", true)
+        if (!showMissing) put("missing", false)
     }.toString()
 
     companion object {
@@ -87,6 +108,7 @@ data class SmartRule(
                 minValue = if (o.has("minValue")) o.optDouble("minValue") else null,
                 maxValue = if (o.has("maxValue")) o.optDouble("maxValue") else null,
                 wishlist = o.optBoolean("wishlist"),
+                showMissing = o.optBoolean("missing", true),
             )
         }.getOrDefault(SmartRule())
 
@@ -95,6 +117,16 @@ data class SmartRule(
 }
 
 object Folders {
+    /**
+     * A smart folder's missing printings: database results that fit the rules and that you don't own.
+     * Each comes with your wishlist copy when you already want it.
+     */
+    fun missing(rule: SmartRule, results: List<CardResult>, cards: List<Card>): List<Pair<CardResult, Card?>> {
+        val owned = cards.filter { !it.wishlist }.mapNotNull { it.sourceId }.toSet()
+        val wanted = cards.filter { it.wishlist && it.sourceId != null }.associateBy { it.sourceId }
+        return results.filter { rule.fits(it) && it.sourceId !in owned }.distinctBy { it.sourceId }.map { it to wanted[it.sourceId] }
+    }
+
     /** Cards in a folder: a binder's own cards, a smart folder's matches, or everything in a group's folders. */
     fun cardsIn(folder: Binder, cards: List<Card>, folders: List<Binder>, depth: Int = 0): List<Card> = when (folder.kind) {
         BinderKind.BINDER -> cards.filter { !it.wishlist && it.binderId == folder.id }

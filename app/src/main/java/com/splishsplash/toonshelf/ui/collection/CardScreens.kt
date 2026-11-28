@@ -164,6 +164,7 @@ fun BinderScreen(
     onAddCard: () -> Unit,
     onOpenBinder: (Long?) -> Unit = {},
     onAddWanted: () -> Unit = {},
+    onAddPicked: () -> Unit = {},
 ) {
     val st by vm.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
@@ -209,6 +210,7 @@ fun BinderScreen(
                 binder?.kind == BinderKind.GROUP -> GroupContents(st, binder, onOpenBinder, onNewFolder = { newInGroup = true })
                 binder?.kind == BinderKind.DECK -> DeckContents(binder, st, vm, onOpenCard)
                 binder?.kind == BinderKind.POKEDEX -> PokedexFolderContents(binder, st, vm, onOpenCard)
+                binder?.kind == BinderKind.SMART -> SmartFolderContents(binder, owned = cards, st = st, vm = vm, onOpenCard = onOpenCard, onAddPicked = onAddPicked)
                 binder?.kind == BinderKind.BINDER && showPages -> BinderPages(binder, cards + wanted, st.readOnly, vm, onOpenCard, onAddCard, onAddWanted)
                 else -> CardGrid(cards + wanted, st.readOnly, onOpenCard, onAddCard = if (binder?.kind == BinderKind.SMART || st.readOnly) null else onAddCard)
             }

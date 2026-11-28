@@ -52,6 +52,9 @@ import com.splishsplash.toonshelf.ui.components.ProgressTrack
 import com.splishsplash.toonshelf.ui.components.ToonButton
 import com.splishsplash.toonshelf.ui.components.ToonCard
 import com.splishsplash.toonshelf.ui.theme.TabularNums
+import com.splishsplash.toonshelf.collection.SmartRule
+import com.splishsplash.toonshelf.collection.Folders
+import com.splishsplash.toonshelf.collection.CardResult
 
 // ============================================================================ deck
 
@@ -178,3 +181,88 @@ fun PokedexFolderContents(binder: Binder, st: CollectionState, vm: CollectionVie
     }
 }
 
+/**
+ * A smart folder: the cards you have that match, then (when the rules name a game and a card) the
+ * printings you don't have yet, looked up in the card database and greyed out. Tap a missing one to
+ * add it to your collection or wishlist.
+ */
+@Composable
+fun SmartFolderContents(
+    binder: Binder,
+    owned: List<com.splishsplash.toonshelf.data.Card>, st: CollectionState, vm: CollectionViewModel,
+    onOpenCard: (Long) -> Unit, onAddPicked: () -> Unit,
+) {
+    val rule = SmartRule.decode(binder.rule)
+    val lookUp = rule.looksUpMissing && !st.readOnly
+    var results by remember(binder.rule) { mutableStateOf(if (lookUp) vm.cachedMissing(rule) else null) }
+    var error by remember(binder.rule) { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf<CardResult?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(binder.rule) {
+        if (lookUp && results == null) vm.lookUpMissing(rule).fold({ results = it }, { error = it.message })
+    }
+    val missing = results?.let { Folders.missing(rule, it, st.cards) }.orEmpty()
+    val sorted = com.splishsplash.toonshelf.collection.sortCards(owned, com.splishsplash.toonshelf.collection.CardSort.SET)
+    LazyVerticalGrid(
+        GridCells.Fixed(3), Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (lookUp && results != null) item(span = { GridItemSpan(3) }) {
+            val all = sorted.size + missing.size
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${sorted.size} of $all collected", style = MaterialTheme.typography.labelMedium.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (all > 0) ProgressTrack(sorted.size.toFloat() / all, BinderColors[binder.color.mod(BinderColors.size)], height = 5.dp)
+            }
+        }
+        items(sorted.size, key = { "own-" + sorted[it].id }) { i ->
+            val c = sorted[i]
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onOpenCard(c.id) }) {
+                CardImage(c, Modifier.fillMaxWidth())
+                Text(c.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(c.setCode ?: c.setName, c.number?.let { "#$it" }).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (lookUp) item(span = { GridItemSpan(3) }) {
+            when {
+                error != null -> Text("Couldn't look up the cards you're missing. $error", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                results == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.padding(4.dp), strokeWidth = 2.dp)
+                    Text("Looking up every ${rule.name.trim()} card…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                missing.isEmpty() -> Text(if (sorted.isEmpty()) "No cards match these rules." else "You have every one. Nice.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Text("Not collected yet · ${missing.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+            }
+        } else if (sorted.isEmpty()) item(span = { GridItemSpan(3) }) {
+            Text(
+                "None of your cards match yet." + if (!rule.wishlist && !st.readOnly) " Pick a game and a card name in the rules to see the ones you're missing too." else "",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        items(missing.size, key = { "miss-" + missing[it].first.sourceId }) { i ->
+            val (r, wish) = missing[i]
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { if (wish != null) onOpenCard(wish.id) else picked = r }) {
+                Box {
+                    CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth(), greyed = true)
+                    if (wish != null) com.splishsplash.toonshelf.ui.components.Tag("Wanted", MaterialTheme.colorScheme.secondaryContainer, Modifier.align(Alignment.TopEnd).padding(4.dp))
+                }
+                Text(r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(listOfNotNull(r.setCode ?: r.setName, r.number?.let { "#$it" }).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    picked?.let { r ->
+        AlertDialog(
+            onDismissRequest = { picked = null },
+            title = { Text(r.name) },
+            text = { Text(listOfNotNull(r.setName, r.number?.let { "#$it" }, r.rarity).joinToString(" · ") + "\n\nYou don't have this one yet.") },
+            confirmButton = { ToonButton(onClick = { picked = null; vm.offerAdd(r); onAddPicked() }, small = true) { Text("I have it") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    picked = null
+                    vm.want(r) { android.widget.Toast.makeText(context, "${r.name} is on your wishlist", android.widget.Toast.LENGTH_SHORT).show() }
+                }) { Text("Add to wishlist") }
+            },
+        )
+    }
+}
