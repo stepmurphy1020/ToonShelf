@@ -151,6 +151,9 @@ fun ImportScreen(vm: ImportViewModel, onClose: () -> Unit, onDone: () -> Unit) {
     }
 }
 
+/** Above this many characters, a list is summarised instead of shown in the text box. */
+private const val LARGE_TEXT = 20_000
+
 @Composable
 private fun InputStep(ui: ImportUi, vm: ImportViewModel, onChooseFile: () -> Unit) {
     var help by remember { mutableStateOf(false) }
@@ -158,14 +161,29 @@ private fun InputStep(ui: ImportUi, vm: ImportViewModel, onChooseFile: () -> Uni
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        OutlinedTextField(
-            value = ui.text,
-            onValueChange = vm::setText,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp),
-            placeholder = { Text("Paste your list here…\n\nEleceed 387 ⁹\n(Review on the next line)\n\nSolo Leveling 179 ⁸") },
-            shape = RoundedCornerShape(Radii.card),
-        )
-        ui.fileName?.let { Text("From $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // A big file (a backup is often close to a megabyte) is never put in the text box: laying out that
+        // much text runs the phone out of memory. It's held as-is and summarised instead.
+        if (ui.text.length > LARGE_TEXT) {
+            ToonCard {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(ui.fileName ?: "Pasted list", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${ui.text.length / 1024} KB loaded. Tap Preview to see what's in it.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { vm.setText("") }, contentPadding = PaddingValues(0.dp)) { Text("Clear") }
+                }
+            }
+        } else {
+            OutlinedTextField(
+                value = ui.text,
+                onValueChange = vm::setText,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp),
+                placeholder = { Text("Paste your list here…\n\nEleceed 387 ⁹\n(Review on the next line)\n\nSolo Leveling 179 ⁸") },
+                shape = RoundedCornerShape(Radii.card),
+            )
+            ui.fileName?.let { Text("From $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
         ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToonButton(onClick = onChooseFile, modifier = Modifier.weight(1f), kind = ButtonKind.OUTLINED) { Text("Choose file") }
