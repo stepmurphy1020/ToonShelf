@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.splishsplash.toonshelf.AppContainer
 import com.splishsplash.toonshelf.backup.BackupJson
-import com.splishsplash.toonshelf.backup.ListText
 import com.splishsplash.toonshelf.data.Comic
 import com.splishsplash.toonshelf.data.ComicType
 import com.splishsplash.toonshelf.data.MediaKind
@@ -148,11 +147,6 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
     fun startLookup(ids: List<Long>) = c.enricher.start(ids)
     fun stopLookup() = c.enricher.stop()
     fun dismissLookupMessage() = c.enricher.dismissMessage()
-
-    suspend fun backupJson(): String = c.fullBackupJson()
-
-    /** The current tab's list in the notes-app format, for Samsung Notes. */
-    suspend fun listText(): String = ListText.encode(c.repository.getAll().filter { it.kind.section == _filter.value.section })
 }
 
 

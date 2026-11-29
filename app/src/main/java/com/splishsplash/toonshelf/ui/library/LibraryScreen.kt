@@ -5,8 +5,6 @@ package com.splishsplash.toonshelf.ui.library
 import androidx.compose.ui.draw.shadow
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -75,7 +73,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.splishsplash.toonshelf.backup.AutoBackup
 import com.splishsplash.toonshelf.data.Comic
 import com.splishsplash.toonshelf.data.ComicType
 import com.splishsplash.toonshelf.data.MediaKind
@@ -84,7 +81,6 @@ import com.splishsplash.toonshelf.data.Section
 import com.splishsplash.toonshelf.data.labelFor
 import com.splishsplash.toonshelf.data.progressFraction
 import com.splishsplash.toonshelf.data.progressLabel
-import com.splishsplash.toonshelf.ui.components.AddFab
 import com.splishsplash.toonshelf.ui.components.Banner
 import com.splishsplash.toonshelf.ui.components.BubbleBanner
 import com.splishsplash.toonshelf.ui.components.ButtonKind
@@ -106,12 +102,9 @@ import com.splishsplash.toonshelf.ui.components.Tag
 import com.splishsplash.toonshelf.ui.components.ToonButton
 import com.splishsplash.toonshelf.ui.components.ToonChip
 import com.splishsplash.toonshelf.ui.components.hardShadow
-import com.splishsplash.toonshelf.ui.components.mainActionBottomPadding
 import com.splishsplash.toonshelf.ui.theme.LocalStatusColors
 import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.splishsplash.toonshelf.ui.components.ShelfBottomBar
 import com.splishsplash.toonshelf.ui.components.BottomItem
 import com.splishsplash.toonshelf.ui.components.ShelfIcons
@@ -123,9 +116,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.splishsplash.toonshelf.data.formatScore
+import com.splishsplash.toonshelf.ui.components.ThemedAddButton
 import com.splishsplash.toonshelf.ui.components.entryNumber
-import com.splishsplash.toonshelf.ui.components.numbersEntries
-import com.splishsplash.toonshelf.ui.theme.ToonTheme
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -184,16 +176,6 @@ fun LibraryScreen(
     }
     BackHandler(enabled = searchOpen) { closeSearch() }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) scope.launch {
-            val json = vm.backupJson()
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(json.toByteArray()) } }.isSuccess
-            }
-            Toast.makeText(context, if (ok) "Backup saved" else "Couldn't save the backup", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -241,13 +223,14 @@ fun LibraryScreen(
                                 Icon(FilterIcon, "Filter and sort")
                             }
                         }
-                        // Add: straight to the form on Read / Watch; a short menu on Collection.
+                        // Add: straight to the form on Read / Watch; on Collection, a menu of every way to add cards.
                         if (!searchOpen && !friendsTab && state.loaded) Box {
                             var addMenu by remember { mutableStateOf(false) }
-                            AddButton(onClick = { if (collectionTab) addMenu = true else onAdd(filter.addKind) }, label = if (collectionTab) "Add cards" else "Add a title")
+                            ThemedAddButton(onClick = { if (collectionTab) addMenu = true else onAdd(filter.addKind) }, label = if (collectionTab) "Add cards" else "Add a title")
                             DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                                DropdownMenuItem(text = { Text("Add by hand") }, leadingIcon = { Icon(ShelfIcons.Plus, null) }, onClick = { addMenu = false; onAddCardByHand() })
+                                DropdownMenuItem(text = { Text("Find a card to add") }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { addMenu = false; onAddCard() })
                                 DropdownMenuItem(text = { Text("Scan cards") }, leadingIcon = { Icon(ShelfIcons.Scan, null) }, onClick = { addMenu = false; onScanCards() })
+                                DropdownMenuItem(text = { Text("Add by hand") }, leadingIcon = { Icon(ShelfIcons.Plus, null) }, onClick = { addMenu = false; onAddCardByHand() })
                                 DropdownMenuItem(text = { Text("Import cards") }, leadingIcon = { Icon(ShelfIcons.Import, null) }, onClick = { addMenu = false; onImportCards() })
                             }
                         }
@@ -264,15 +247,8 @@ fun LibraryScreen(
                                         }
                                     })
                                     DropdownMenuItem(text = { Text("Find duplicates") }, onClick = { menuOpen = false; onDuplicates() })
-                                    DropdownMenuItem(text = { Text("Send ${section.label} list to Samsung Notes") }, onClick = {
-                                        menuOpen = false
-                                        scope.launch { AutoBackup.sendToSamsungNotes(context, vm.listText()) }
-                                    })
                                 }
                                 DropdownMenuItem(text = { Text("My stats") }, onClick = { menuOpen = false; onStats() })
-                                DropdownMenuItem(text = { Text("Export backup") }, onClick = {
-                                    menuOpen = false; exportLauncher.launch("ToonShelf-backup.json")
-                                })
                                 DropdownMenuItem(
                                     text = { Text("Settings") },
                                     leadingIcon = { Icon(Icons.Default.Settings, null) },
@@ -309,7 +285,7 @@ fun LibraryScreen(
             return@Scaffold
         }
         if (collectionTab) {
-            CollectionPane(collectionVm, Modifier.padding(pad), onOpenBinder, onOpenCard, onAddCard, onImportCards, onScanCards, onExpansions, onPokedex)
+            CollectionPane(collectionVm, Modifier.padding(pad), onOpenBinder, onOpenCard, onScan = onScanCards, onExpansions = onExpansions, onPokedex = onPokedex)
             return@Scaffold
         }
         val sectionEmpty = state.loaded && (state.sectionTotals[section] ?: 0) == 0
@@ -441,16 +417,16 @@ fun ComicRow(
     val statusColor = LocalStatusColors.current.of(c.status)
     val style = LocalToonStyle.current
     // Green Screen lists like a directory listing.
-    if (style.theme == ToonTheme.GREEN_SCREEN) { TerminalRow(row, number, onClick, onPlusOne); return }
+    if (style.terminalRows) { TerminalRow(row, number, onClick, onPlusOne); return }
     // Screentone tilts each row a little, like panels on a page.
-    val tilt = if (style.theme == ToonTheme.SCREENTONE) (if ((number ?: 0) % 2 == 0) 0.5f else -0.5f) else 0f
+    val tilt = if ((number ?: 0) % 2 == 0) style.rowTilt else -style.rowTilt
     Box(Modifier.rotate(tilt)) { RowCard(c.status, onClick = onClick) { fill ->
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverImage(c.title, c.coverUri, width = 58.dp, initialsSize = 16)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    (if (number != null && numbersEntries(style.theme)) entryNumber(number) + "  " else "") + c.title,
+                    (if (number != null && style.numbersEntries) entryNumber(number) + "  " else "") + c.title,
                     style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 row.matchedAlt?.let {
@@ -638,41 +614,6 @@ fun FinishSheet(comic: Comic, onComplete: () -> Unit, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.size(4.dp))
         }
-    }
-}
-
-
-/** The "+" in the top bar: a filled circle so it reads as the main action. */
-@Composable
-private fun AddButton(onClick: () -> Unit, label: String) {
-    val st = LocalToonStyle.current
-    // Field Scanner: a glowing teal lens with a cream ring.
-    if (st.theme == com.splishsplash.toonshelf.ui.theme.ToonTheme.SCANNER) {
-        val teal = androidx.compose.ui.graphics.Color(0xFF17C8C2)
-        Surface(
-            onClick = onClick, shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent,
-            contentColor = androidx.compose.ui.graphics.Color(0xFF05302F),
-            modifier = Modifier.padding(horizontal = 4.dp).size(42.dp)
-                .shadow(10.dp, CircleShape, ambientColor = teal, spotColor = teal)
-                .border(3.dp, com.splishsplash.toonshelf.ui.components.Cream, CircleShape),
-        ) {
-            Box(
-                Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)
-                    .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(androidx.compose.ui.graphics.Color(0xFF9BFFF9), teal, androidx.compose.ui.graphics.Color(0xFF0B6E6A)))),
-                contentAlignment = Alignment.Center,
-            ) { Icon(ShelfIcons.Plus, contentDescription = label) }
-        }
-        return
-    }
-    val paper = st.outline != null
-    Surface(
-        onClick = onClick, shape = CircleShape,
-        color = if (paper) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-        contentColor = if (paper) st.onAccentColor else MaterialTheme.colorScheme.onPrimaryContainer,
-        border = st.outline,
-        modifier = Modifier.padding(horizontal = 4.dp).size(40.dp).hardShadow(CircleShape, st.smallShadow, st.shadowColor),
-    ) {
-        Box(contentAlignment = Alignment.Center) { Icon(ShelfIcons.Plus, contentDescription = label) }
     }
 }
 

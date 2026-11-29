@@ -30,10 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
+import com.splishsplash.toonshelf.ui.theme.ScannerPalette
 import com.splishsplash.toonshelf.ui.theme.ToonTheme
 import com.splishsplash.toonshelf.ui.theme.ToonThemes
 
@@ -60,7 +60,7 @@ fun ThemedScaffold(
         return
     }
     val screen = MaterialTheme.colorScheme
-    Box(modifier.fillMaxSize().background(Casing)) {
+    Box(modifier.fillMaxSize().background(ScannerPalette.Casing)) {
         // The casing: top and bottom bars draw on the red, with light text.
         MaterialTheme(colorScheme = ToonThemes.scannerCasing) {
             Scaffold(
@@ -76,8 +76,8 @@ fun ThemedScaffold(
                 // The screen: a light panel in a dark bezel with a cream rim.
                 Box(
                     Modifier.fillMaxSize().padding(pad).padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 8.dp)
-                        .border(3.dp, Cream, RoundedCornerShape(22.dp)).padding(3.dp)
-                        .border(5.dp, Bezel, RoundedCornerShape(19.dp)).padding(5.dp)
+                        .border(3.dp, ScannerPalette.Cream, RoundedCornerShape(22.dp)).padding(3.dp)
+                        .border(5.dp, ScannerPalette.Bezel, RoundedCornerShape(19.dp)).padding(5.dp)
                         .clip(RoundedCornerShape(14.dp)).background(screen.background),
                 ) {
                     MaterialTheme(colorScheme = screen) {
@@ -97,16 +97,11 @@ private fun LensLights() {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.size(20.dp).border(3.dp, Cream, CircleShape).padding(3.dp).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(Color(0xFF9BFFF9), Color(0xFF17C8C2), Color(0xFF0B6E6A)))),
+            Modifier.size(20.dp).border(3.dp, ScannerPalette.Cream, CircleShape).padding(3.dp).clip(CircleShape)
+                .background(ScannerPalette.Lens),
         )
-        Box(Modifier.size(8.dp).shadow(4.dp, CircleShape, ambientColor = Led, spotColor = Led).background(Led, CircleShape))
-        Box(Modifier.size(6.dp).background(Color(0xFFF4B400), CircleShape))
+        Box(Modifier.size(8.dp).shadow(4.dp, CircleShape, ambientColor = ScannerPalette.Led, spotColor = ScannerPalette.Led).background(ScannerPalette.Led, CircleShape))
+        Box(Modifier.size(6.dp).background(ScannerPalette.Amber, CircleShape))
         Spacer(Modifier.width(4.dp))
     }
 }
-
-val Casing = Brush.verticalGradient(listOf(Color(0xFFE0303E), Color(0xFFC41E2D), Color(0xFFA3141F)))
-val Cream = Color(0xFFF1E6D6)
-val Bezel = Color(0xFF1C2431)
-private val Led = Color(0xFF5BFF6E)

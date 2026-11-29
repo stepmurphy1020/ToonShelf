@@ -23,15 +23,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +39,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,20 +76,16 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import com.splishsplash.toonshelf.online.Http
-import com.splishsplash.toonshelf.data.ComicType
 import com.splishsplash.toonshelf.data.ReadStatus
-import com.splishsplash.toonshelf.data.Section
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import com.splishsplash.toonshelf.data.formatScore
 import com.splishsplash.toonshelf.ui.theme.LocalStatusColors
 import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
-import com.splishsplash.toonshelf.ui.theme.MainActionStyle
 import com.splishsplash.toonshelf.ui.theme.Radii
 import com.splishsplash.toonshelf.ui.theme.RowFill
 import com.splishsplash.toonshelf.ui.theme.TabularNums
-import com.splishsplash.toonshelf.ui.theme.ToonTheme
 import java.io.File
 import androidx.compose.foundation.combinedClickable
 
@@ -119,7 +116,6 @@ private val pastels = listOf(
     Color(0xFFE8E0FB), Color(0xFFFDE2DD), Color(0xFFD7F2EA), Color(0xFFFFF0CF),
     Color(0xFFDCEBFA), Color(0xFFF8DDEB), Color(0xFFE5F3D6), Color(0xFFEFE3D6),
 )
-private val paperTiles = listOf(Color(0xFFFFD3B5), Color(0xFFCDE2FF), Color(0xFFEDD3A6), Color(0xFFFFFDF7))
 
 fun pastelFor(title: String): Color = pastels[(title.lowercase().hashCode() and 0x7fffffff) % pastels.size]
 
@@ -164,15 +160,7 @@ fun CoverImage(
 ) {
     val s = LocalToonStyle.current
     val hash = title.lowercase().hashCode() and 0x7fffffff
-    val (tile, ink) = when (s.theme) {
-        ToonTheme.PAPER -> paperTiles[hash % paperTiles.size] to s.ink
-        ToonTheme.PASTEL_DARK -> pastelFor(title).let { lerp(it, Color(0xFF27222C), 0.55f) to lerp(it, Color.White, 0.4f) }
-        ToonTheme.PASTEL_LIGHT -> pastelFor(title).let { it to lerp(it, Color(0xFF2B2530), 0.6f) }
-        ToonTheme.RETRO -> pastelFor(title).let { lerp(it, Color(0xFF22163D), 0.65f) to Color(0xFF3EF0FF) }
-        ToonTheme.GREEN_SCREEN -> Color(0xFF0B2212) to Color(0xFF3DFF7A)
-        ToonTheme.SCREENTONE -> Color(0xFFF0EEE6) to Color(0xFF111111)
-        ToonTheme.SCANNER -> pastelFor(title).let { lerp(it, Color.White, 0.3f) } to Color(0xFF1C2431)
-    }
+    val (tile, ink) = s.coverTile(pastelFor(title), hash)
     Box(
         modifier
             .let { if (width != null) it.width(width) else it }
@@ -346,8 +334,7 @@ fun RowCard(
     ToonCard(modifier, onClick = onClick, color = fill.container) { content(fill) }
 }
 
-/** ACCENT is the "Continue reading" button: primary in pastel, blue in Paper & Ink. */
-enum class ButtonKind { PRIMARY, ACCENT, TONAL, OUTLINED }
+enum class ButtonKind { PRIMARY, TONAL, OUTLINED }
 
 /**
  * The main button. Pastel: Material filled / tonal / outlined at 16 dp radius. Paper: orange or
@@ -369,12 +356,11 @@ fun ToonButton(
     val paper = s.outline != null
     val (container, text) = when (kind) {
         ButtonKind.PRIMARY -> cs.primary to cs.onPrimary
-        ButtonKind.ACCENT -> (if (paper) cs.secondary to cs.onSecondary else cs.primary to cs.onPrimary)
         ButtonKind.TONAL -> cs.secondaryContainer to cs.onSecondaryContainer
         ButtonKind.OUTLINED -> (if (paper) cs.surface else Color.Transparent) to (if (paper) s.ink else cs.primary)
     }
     val border = s.outline ?: if (kind == ButtonKind.OUTLINED) BorderStroke(1.dp, cs.outline.let { if (s.isDark) it else lerp(it, cs.primary, 0.35f) }) else null
-    val main = kind == ButtonKind.PRIMARY || kind == ButtonKind.ACCENT
+    val main = kind == ButtonKind.PRIMARY
     val shadow = if (!enabled) 0.dp else if (small || !main) s.smallShadow else s.hardShadow
     Button(
         onClick = onClick,
@@ -547,43 +533,19 @@ fun SearchPill(query: String, onChange: (String) -> Unit, placeholder: String, m
     )
 }
 
-// ---------------------------------------------------------------------------------- main action
+// ---------------------------------------------------------------------------------- bars and tabs
 
-/**
- * Library's main action: the same extended "Add" FAB in every theme. Paper & Ink gives it the ink
- * outline and a flat shadow instead of Material elevation.
- */
+/** The top bar of every screen you can go back from: a back arrow, the title, and the screen's own actions. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddFab(onClick: () -> Unit, visible: Boolean = true, label: String = "Add") {
-    if (!visible) return
-    val s = LocalToonStyle.current
-    val shape = RoundedCornerShape(s.buttonRadius + 4.dp)
-    val paper = s.outline != null
-    ExtendedFloatingActionButton(
-        onClick = onClick,
-        icon = { Icon(Icons.Default.Add, null) },
-        text = { Text(label) },
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        shape = shape,
-        elevation = if (paper) FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp) else FloatingActionButtonDefaults.elevation(),
-        modifier = Modifier.hardShadow(shape, s.hardShadow, s.shadowColor).let { m -> s.outline?.let { m.border(it, shape) } ?: m },
+fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+    TopAppBar(
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        actions = { actions() },
     )
 }
-
-/** Space the list leaves at the bottom so the last row clears the Add button. */
-@Composable
-fun mainActionBottomPadding(): Dp = 96.dp
-
-/** Read / Watch, side by side under the top bar, each with its count. */
-@Composable
-fun SectionTabs(selected: Section, counts: Map<Section, Int>, onSelect: (Section) -> Unit, modifier: Modifier = Modifier) =
-    ShelfTabs(
-        labels = Section.entries.map { "${it.label}  ${counts[it] ?: 0}" },
-        selected = selected.ordinal,
-        onSelect = { onSelect(Section.entries[it]) },
-        modifier = modifier,
-    )
 
 /** Equal-width tabs in one rounded track (Read · Watch · Friends). */
 @Composable

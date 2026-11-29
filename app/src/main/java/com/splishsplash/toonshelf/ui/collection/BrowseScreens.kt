@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import com.splishsplash.toonshelf.ui.components.BackBar
 import com.splishsplash.toonshelf.ui.components.ThemedScaffold as Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton

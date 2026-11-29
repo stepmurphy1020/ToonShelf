@@ -28,20 +28,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import com.splishsplash.toonshelf.ui.components.BackBar
 import com.splishsplash.toonshelf.ui.components.ThemedScaffold as Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +77,7 @@ import com.splishsplash.toonshelf.ui.components.ToonButton
 import com.splishsplash.toonshelf.ui.components.ToonCard
 import com.splishsplash.toonshelf.ui.components.hardShadow
 import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
+import com.splishsplash.toonshelf.ui.theme.ScannerPalette
 import com.splishsplash.toonshelf.ui.theme.ToonShelfTheme
 import com.splishsplash.toonshelf.ui.theme.ToonTheme
 import com.splishsplash.toonshelf.online.MangaDexLibrary
@@ -173,11 +171,7 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                title = { Text("Settings") },
-            )
+            BackBar("Settings", onBack)
         },
     ) { pad ->
         Column(
@@ -201,7 +195,7 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (choice.matchSwitchEnabled) 1f else 0.45f),
                         )
                         Text(
-                            if (choice.matchSwitchEnabled) "Pastel follows your phone's dark mode" else "Paper & Ink has one look",
+                            if (choice.matchSwitchEnabled) "Pastel follows your phone's dark mode" else "${choice.picked.label} has one look",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -213,6 +207,9 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
                 }
             }
 
+            // Tracking and alerts
+            Spacer(Modifier.height(4.dp))
+            Text("Tracking and alerts", style = MaterialTheme.typography.titleMedium)
             ToonCard {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -229,7 +226,7 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
 
             NotificationSettings(vm)
 
-            // Your lists: importing moved here from the Library top bar.
+            // Your lists: bringing a list in, and sending one out.
             Spacer(Modifier.height(4.dp))
             Text("Your lists", style = MaterialTheme.typography.titleMedium)
             ToonCard {
@@ -237,6 +234,27 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
                     title = "Import a list",
                     subtitle = "Paste or pick a file: your notes list, CSV, JSON backup or a MyAnimeList export",
                     action = { ToonButton(onClick = onImport, small = true) { Text("Import") } },
+                )
+                Divider()
+                SettingRow(
+                    title = "Send list to Samsung Notes",
+                    subtitle = "Makes a new note with your Read or Watch list",
+                    action = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Section.entries.forEach { sec ->
+                                ToonButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val list = vm.c.repository.getAll().filter { it.kind.section == sec }
+                                            AutoBackup.sendToSamsungNotes(context, ListText.encode(list))
+                                        }
+                                    },
+                                    kind = ButtonKind.OUTLINED, small = true,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                ) { Text(sec.label) }
+                            }
+                        }
+                    },
                 )
                 Divider()
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -441,27 +459,6 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
                 )
                 Divider()
                 SettingRow(
-                    title = "Send list to Samsung Notes",
-                    subtitle = "Makes a new note with your Read or Watch list",
-                    action = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Section.entries.forEach { sec ->
-                                ToonButton(
-                                    onClick = {
-                                        scope.launch {
-                                            val list = vm.c.repository.getAll().filter { it.kind.section == sec }
-                                            AutoBackup.sendToSamsungNotes(context, ListText.encode(list))
-                                        }
-                                    },
-                                    kind = ButtonKind.OUTLINED, small = true,
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                ) { Text(sec.label) }
-                            }
-                        }
-                    },
-                )
-                Divider()
-                SettingRow(
                     title = "Export backup file",
                     subtitle = "Save ToonShelf-backup.json anywhere; Import restores it",
                     action = {
@@ -548,7 +545,7 @@ private fun MiniLibrary() {
     val scanner = s.theme == ToonTheme.SCANNER
     Column(
         Modifier.fillMaxSize()
-            .let { m -> if (scanner) m.background(com.splishsplash.toonshelf.ui.components.Casing).padding(6.dp).clip(RoundedCornerShape(8.dp)).border(3.dp, com.splishsplash.toonshelf.ui.components.Bezel, RoundedCornerShape(8.dp)) else m }
+            .let { m -> if (scanner) m.background(ScannerPalette.Casing).padding(6.dp).clip(RoundedCornerShape(8.dp)).border(3.dp, ScannerPalette.Bezel, RoundedCornerShape(8.dp)) else m }
             .background(cs.background).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {

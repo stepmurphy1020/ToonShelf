@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
-import com.splishsplash.toonshelf.ui.theme.ToonTheme
+import com.splishsplash.toonshelf.ui.theme.ToonThemes
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
@@ -88,10 +88,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val choice by prefs.theme.collectAsStateWithLifecycle()
             val theme = choice.effective(isSystemInDarkTheme())
-            // Dark icons on Pastel Light and Paper, light icons on Pastel Dark.
+            // Light status-bar icons on the dark themes, dark icons on the rest.
             LaunchedEffect(theme) {
                 val transparent = android.graphics.Color.TRANSPARENT
-                val bars = if (theme == ToonTheme.PASTEL_DARK || theme == ToonTheme.RETRO || theme == ToonTheme.GREEN_SCREEN) SystemBarStyle.dark(transparent)
+                val bars = if (ToonThemes.style(theme).isDark) SystemBarStyle.dark(transparent)
                 else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }

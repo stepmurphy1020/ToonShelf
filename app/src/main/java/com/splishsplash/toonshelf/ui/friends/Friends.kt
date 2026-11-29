@@ -95,7 +95,6 @@ import com.splishsplash.toonshelf.ui.components.CoverImage
 import com.splishsplash.toonshelf.ui.components.DetailCover
 import com.splishsplash.toonshelf.ui.components.FilterIcon
 import com.splishsplash.toonshelf.ui.components.SearchPill
-import com.splishsplash.toonshelf.ui.components.SectionTabs
 import com.splishsplash.toonshelf.ui.components.SpeechBubble
 import com.splishsplash.toonshelf.ui.components.StatusBadge
 import com.splishsplash.toonshelf.ui.components.StatusDot

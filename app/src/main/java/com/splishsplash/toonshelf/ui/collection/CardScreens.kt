@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.IntrinsicSize
 import com.splishsplash.toonshelf.ui.components.ThemedText
+import com.splishsplash.toonshelf.ui.components.BackBar
 import com.splishsplash.toonshelf.ui.components.ThemedAction
 import androidx.compose.ui.graphics.toArgb
 
@@ -140,21 +141,10 @@ import com.splishsplash.toonshelf.ui.components.ThemedHeading
 import com.splishsplash.toonshelf.ui.components.ThemedBar
 import com.splishsplash.toonshelf.ui.components.ThemedPill
 import com.splishsplash.toonshelf.ui.components.ThemedBox
-import com.splishsplash.toonshelf.ui.components.ScoreStamp
-import com.splishsplash.toonshelf.ui.components.BlinkingCursor
-import com.splishsplash.toonshelf.ui.theme.ToonTheme
-import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
+import com.splishsplash.toonshelf.ui.components.ThemedStamp
+import com.splishsplash.toonshelf.ui.components.ThemedTitle
+import com.splishsplash.toonshelf.ui.components.ThemedKeyLine
 import androidx.compose.foundation.layout.offset
-
-@Composable
-internal fun BackBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        actions = { actions() },
-    )
-}
 
 // ============================================================================ binder / smart folder / group
 
@@ -470,7 +460,6 @@ fun CardDetailScreen(
     ) { pad ->
         val c = card ?: return@Scaffold
         val cs = MaterialTheme.colorScheme
-        val skin = LocalToonStyle.current.theme
         val finish = shownFinish ?: c.finish
         val variants = (info?.finishes.orEmpty() + c.finish).distinct()
         fun ownedIn(f: CardFinish) = st.cards.filter { !it.wishlist && !it.isGraded && it.finish == f && Trades.key(it) == Trades.key(c) }.sumOf { it.quantity } +
@@ -496,7 +485,7 @@ fun CardDetailScreen(
                 Column(Modifier.weight(0.42f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box {
                         CardImage(c.name, c.game, c.imageUri ?: c.imageUrl, Modifier.fillMaxWidth(), corner = 10, greyed = ownedAny == 0)
-                        if (skin == ToonTheme.SCREENTONE && owned > 0) ScoreStamp("×$owned", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
+                        if (owned > 0) ThemedStamp("×$owned", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
                     }
                     if (variants.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         variants.take(4).forEach { f ->
@@ -524,10 +513,7 @@ fun CardDetailScreen(
                         listOfNotNull(c.number?.let { n -> "No. " + (c.setTotal?.let { "$n/$it" } ?: n) }, c.setName ?: c.game.label).joinToString(" · "),
                         style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
                     )
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text((if (skin == ToonTheme.GREEN_SCREEN) "> " else "") + c.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineSmall, maxLines = 4)
-                        if (skin == ToonTheme.GREEN_SCREEN) BlinkingCursor()
-                    }
+                    ThemedTitle(c.name)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val energy = info?.info?.details?.firstOrNull { it.first == "Energy" }?.second?.substringBefore(',')?.trim()
                         if (energy != null) ThemedPill(energy, energyColor(energy), Color.White) else ThemedPill(c.game.label, gameColor(c.game), Color(0xFF1A1A1A))
@@ -663,7 +649,7 @@ fun CardDetailScreen(
                 style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
             )
 
-            // Your copy: value, and price alerts.
+            // Your copy: its value, then price alerts.
             if (!isPreview) {
                 ToonCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -824,11 +810,7 @@ private fun VariantRow(f: CardFinish, shown: Boolean, owned: Int, price: Double?
 @Composable
 private fun InfoLine(label: String, value: String?) {
     val v = value?.takeIf { it.isNotBlank() } ?: return
-    val terminal = LocalToonStyle.current.theme == ToonTheme.GREEN_SCREEN
-    Row(Modifier.padding(vertical = 1.dp)) {
-        Text(if (terminal) label.uppercase() else label, Modifier.width(96.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(v, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-    }
+    ThemedKeyLine(label, v, labelWidth = 96.dp, modifier = Modifier.padding(vertical = 1.dp))
 }
 
 /** One Pokémon in the evolution line: your card of it, or its artwork greyed when you have none. */
@@ -886,23 +868,13 @@ private fun MarketTile(m: MarketPrice, onClick: () -> Unit) {
     }
 }
 
-/** Price history, the up-for-trade switch and price alerts for one of your cards. */
+/** Price alerts for one of your cards. (Its price history and the trade switch are further up the page.) */
 @Composable
 private fun PricePanel(vm: CollectionViewModel, c: Card) {
-    val history by remember(c.id) { vm.priceHistory(c.id) }.collectAsStateWithLifecycle(emptyList())
     var above by remember(c.id, c.alertAbove) { mutableStateOf(c.alertAbove?.let { "%.2f".format(it) }.orEmpty()) }
     var below by remember(c.id, c.alertBelow) { mutableStateOf(c.alertBelow?.let { "%.2f".format(it) }.orEmpty()) }
     ToonCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Price history", style = MaterialTheme.typography.titleSmall)
-            PriceChart(history.map { it.day to it.price }, Modifier.fillMaxWidth())
-            if (!c.wishlist) Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Up for trade", style = MaterialTheme.typography.bodyLarge)
-                    Text("Shows in your trade list and to friends", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = c.forTrade, onCheckedChange = { vm.setTrade(c, it) })
-            }
             Text("Price alert", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

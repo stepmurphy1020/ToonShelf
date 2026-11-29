@@ -16,14 +16,15 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -42,22 +44,27 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
+import com.splishsplash.toonshelf.ui.theme.RetroPalette
+import com.splishsplash.toonshelf.ui.theme.ScannerPalette
+import com.splishsplash.toonshelf.ui.theme.ScreentonePalette
 import com.splishsplash.toonshelf.ui.theme.TabularNums
 import com.splishsplash.toonshelf.ui.theme.ToonTheme
 
 /*
  * The info pages' building blocks, each drawn in its theme's era:
  * Green Screen as a terminal program, Retro Arcade as an arcade game, Screentone as a manga page,
- * Field Scanner as a research gadget, and the rest as clean cards.
+ * Field Scanner as a research gadget, and the rest as clean cards. Screens call these and never
+ * check the theme themselves; colours come from ui/theme/Palette.kt.
  */
 
-private val RetroYellow = Color(0xFFFFE14D)
-private val RetroMagenta = Color(0xFFFF3EA5)
-private val RetroCyan = Color(0xFF3EF0FF)
-private val Ink = Color(0xFF111111)
+private val RetroYellow = RetroPalette.Yellow
+private val RetroMagenta = RetroPalette.Magenta
+private val RetroCyan = RetroPalette.Cyan
+private val Ink = ScreentonePalette.Ink
 
 @Composable
 private fun theme() = LocalToonStyle.current.theme
@@ -82,7 +89,7 @@ fun ThemedPanel(modifier: Modifier = Modifier, tilt: Float = 0f, content: @Compo
         ToonTheme.GREEN_SCREEN -> Column(modifier.border(1.dp, cs.onSurface.copy(alpha = 0.55f)).then(inner), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
         ToonTheme.RETRO -> Column(
             modifier.hardShadow(RoundedCornerShape(4.dp), 4.dp, RetroMagenta).clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF1B1033)).border(2.dp, RetroCyan.copy(alpha = 0.5f), RoundedCornerShape(4.dp)).then(inner),
+                .background(RetroPalette.Panel).border(2.dp, RetroCyan.copy(alpha = 0.5f), RoundedCornerShape(4.dp)).then(inner),
             verticalArrangement = Arrangement.spacedBy(6.dp), content = content,
         )
         ToonTheme.SCREENTONE -> Column(
@@ -207,7 +214,7 @@ fun ThemedText(label: String, text: String, muted: Boolean = false) {
             BlinkingCursor("█")
         }
         ToonTheme.RETRO -> Box(
-            Modifier.fillMaxWidth().background(Color(0xFF0A0618), RoundedCornerShape(4.dp)).border(2.dp, RetroCyan, RoundedCornerShape(4.dp))
+            Modifier.fillMaxWidth().background(RetroPalette.Night, RoundedCornerShape(4.dp)).border(2.dp, RetroCyan, RoundedCornerShape(4.dp))
                 .padding(3.dp).border(1.dp, RetroCyan.copy(alpha = 0.6f), RoundedCornerShape(2.dp)).padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 14.dp),
         ) {
             Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
@@ -230,30 +237,6 @@ fun ThemedText(label: String, text: String, muted: Boolean = false) {
     }
 }
 
-/** Tabs. Terminal: an F-key menu with the current one reversed. Arcade: a ▶ cursor in yellow. Otherwise chips. */
-@Composable
-fun ThemedTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        itemsIndexed(tabs) { i, t ->
-            val on = i == selected
-            when (theme()) {
-                ToonTheme.GREEN_SCREEN -> Text(
-                    "F${i + 1} ${t.uppercase()}",
-                    Modifier.clickable { onSelect(i) }.background(if (on) cs.onSurface else Color.Transparent).padding(horizontal = 6.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelLarge, color = if (on) cs.background else cs.onSurfaceVariant,
-                )
-                ToonTheme.RETRO -> Text(
-                    (if (on) "▶ " else "") + t.uppercase(),
-                    Modifier.clickable { onSelect(i) }.let { if (on) it.hardShadow(RoundedCornerShape(2.dp), 2.dp, RetroMagenta).background(RetroYellow) else it }.padding(horizontal = 7.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall, color = if (on) Color(0xFF140B26) else cs.onSurfaceVariant,
-                )
-                else -> ToonChip(selected = on, onClick = { onSelect(i) }, label = t)
-            }
-        }
-    }
-}
-
 /** An action button. Terminal: "F6 +1 CHAPTER". Arcade: "▶ +1 CHAPTER" in yellow for the main one. */
 @Composable
 fun ThemedAction(label: String, main: Boolean, key: Int, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
@@ -267,7 +250,7 @@ fun ThemedAction(label: String, main: Boolean, key: Int, modifier: Modifier = Mo
         )
         ToonTheme.RETRO -> Surface(
             onClick = onClick, enabled = enabled, shape = RoundedCornerShape(4.dp),
-            color = if (main) RetroYellow else Color(0xFF1B1033), contentColor = if (main) Color(0xFF140B26) else Color(0xFFF4EEFF),
+            color = if (main) RetroYellow else RetroPalette.Panel, contentColor = if (main) RetroPalette.Deep else RetroPalette.Text,
             modifier = modifier.hardShadow(RoundedCornerShape(4.dp), 3.dp, RetroMagenta).border(2.dp, if (main) RetroYellow else RetroCyan.copy(alpha = 0.5f), RoundedCornerShape(4.dp)),
         ) { Text((if (main) "▶ " else "") + label.uppercase(), Modifier.padding(horizontal = 8.dp, vertical = 10.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1) }
         else -> ToonButton(onClick = onClick, enabled = enabled, kind = if (main) ButtonKind.PRIMARY else ButtonKind.OUTLINED, small = true, modifier = modifier) {
@@ -276,18 +259,63 @@ fun ThemedAction(label: String, main: Boolean, key: Int, modifier: Modifier = Mo
     }
 }
 
-/** Screentone's red score stamp on a cover's corner. */
+/** Screentone's red stamp on a cover's corner (a score, or how many you own); nothing in other themes. */
 @Composable
-fun ScoreStamp(text: String, modifier: Modifier = Modifier) {
+fun ThemedStamp(text: String, modifier: Modifier = Modifier) {
+    if (theme() != ToonTheme.SCREENTONE) return
     Box(
-        modifier.rotate(12f).hardShadow(CircleShape, 2.dp, Ink).clip(CircleShape).background(Color(0xFFE63946)).border(2.5.dp, Ink, CircleShape).padding(horizontal = 9.dp, vertical = 12.dp),
+        modifier.rotate(12f).hardShadow(CircleShape, 2.dp, Ink).clip(CircleShape).background(ScreentonePalette.Red).border(2.5.dp, Ink, CircleShape).padding(horizontal = 9.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge.copy(fontFamily = LocalToonStyle.current.headingFont, fontSize = 13.sp)) }
 }
 
-/** The entry number ("No. 012"), shown by Field Scanner and Green Screen. */
+/** A page's big title. Terminal: typed after a "> " prompt, with a blinking cursor. */
+@Composable
+fun ThemedTitle(text: String, overflow: TextOverflow = TextOverflow.Clip) {
+    val terminal = theme() == ToonTheme.GREEN_SCREEN
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text((if (terminal) "> " else "") + text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = overflow)
+        if (terminal) BlinkingCursor()
+    }
+}
+
+/** One "label  value" line in a key-info panel. Terminal: the label in capitals. */
+@Composable
+fun ThemedKeyLine(label: String, value: String, labelWidth: Dp = 82.dp, modifier: Modifier = Modifier) {
+    Row(modifier) {
+        Text(if (theme() == ToonTheme.GREEN_SCREEN) label.uppercase() else label, Modifier.width(labelWidth), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** The "+" in the top bar: a filled circle so it reads as the main action. Field Scanner: a glowing teal lens with a cream ring. */
+@Composable
+fun ThemedAddButton(onClick: () -> Unit, label: String) {
+    val st = LocalToonStyle.current
+    if (st.theme == ToonTheme.SCANNER) {
+        Surface(
+            onClick = onClick, shape = CircleShape, color = Color.Transparent, contentColor = ScannerPalette.TealInk,
+            modifier = Modifier.padding(horizontal = 4.dp).size(42.dp)
+                .shadow(10.dp, CircleShape, ambientColor = ScannerPalette.Teal, spotColor = ScannerPalette.Teal)
+                .border(3.dp, ScannerPalette.Cream, CircleShape),
+        ) {
+            Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape).background(ScannerPalette.Lens), contentAlignment = Alignment.Center) {
+                Icon(ShelfIcons.Plus, contentDescription = label)
+            }
+        }
+        return
+    }
+    val outlined = st.outline != null
+    Surface(
+        onClick = onClick, shape = CircleShape,
+        color = if (outlined) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+        contentColor = if (outlined) st.onAccentColor else MaterialTheme.colorScheme.onPrimaryContainer,
+        border = st.outline,
+        modifier = Modifier.padding(horizontal = 4.dp).size(40.dp).hardShadow(CircleShape, st.smallShadow, st.shadowColor),
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(ShelfIcons.Plus, contentDescription = label) }
+    }
+}
+
+/** The entry number ("No. 012"), shown by themes whose style has numbersEntries (Field Scanner, Green Screen). */
 fun entryNumber(n: Int): String = "No. " + n.toString().padStart(3, '0')
-
-/** Themes whose lists and pages number their entries like a log. */
-fun numbersEntries(t: ToonTheme) = t == ToonTheme.SCANNER || t == ToonTheme.GREEN_SCREEN
-

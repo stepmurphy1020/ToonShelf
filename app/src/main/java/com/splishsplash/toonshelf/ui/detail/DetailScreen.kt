@@ -99,7 +99,6 @@ import com.splishsplash.toonshelf.ui.components.ToonCard
 import com.splishsplash.toonshelf.ui.components.hardShadow
 import com.splishsplash.toonshelf.ui.theme.LocalToonStyle
 import com.splishsplash.toonshelf.ui.components.ProgressTrack
-import com.splishsplash.toonshelf.ui.components.StatusBadge
 import com.splishsplash.toonshelf.ui.components.coverModel
 import com.splishsplash.toonshelf.ui.library.FinishSheet
 import com.splishsplash.toonshelf.ui.theme.LocalStatusColors
@@ -120,12 +119,11 @@ import com.splishsplash.toonshelf.ui.components.ThemedBar
 import com.splishsplash.toonshelf.ui.components.ThemedPill
 import com.splishsplash.toonshelf.ui.components.ThemedBox
 import com.splishsplash.toonshelf.ui.components.ThemedText
-import com.splishsplash.toonshelf.ui.components.ThemedTabs
+import com.splishsplash.toonshelf.ui.components.ThemedTitle
 import com.splishsplash.toonshelf.ui.components.ThemedAction
-import com.splishsplash.toonshelf.ui.components.ScoreStamp
-import com.splishsplash.toonshelf.ui.components.BlinkingCursor
+import com.splishsplash.toonshelf.ui.components.ThemedStamp
+import com.splishsplash.toonshelf.ui.components.ThemedKeyLine
 import com.splishsplash.toonshelf.ui.components.entryNumber
-import com.splishsplash.toonshelf.ui.theme.ToonTheme
 import com.splishsplash.toonshelf.online.ReleaseCheck
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.offset
@@ -268,20 +266,14 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
                     Modifier.fillMaxWidth().hardShadow(RoundedCornerShape(style.thumbRadius), style.coverShadow, style.shadowColor),
                     shape = RoundedCornerShape(style.thumbRadius), border = style.coverOutline, initialsSize = 30,
                 )
-                if (style.theme == ToonTheme.SCREENTONE && comic.score != null) ScoreStamp("${formatScore(comic.score)}!", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
+                if (comic.score != null) ThemedStamp("${formatScore(comic.score)}!", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
             }
             Column(Modifier.weight(0.58f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     listOfNotNull(place?.let { entryNumber(it.number) }, typeLabel).joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
                 )
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        (if (style.theme == ToonTheme.GREEN_SCREEN) "> " else "") + comic.title,
-                        Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (style.theme == ToonTheme.GREEN_SCREEN) BlinkingCursor()
-                }
+                ThemedTitle(comic.title, overflow = TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box {
                         ThemedPill(comic.status.labelFor(comic.kind) + " ▾", statusColor, style.onStatus(comic.status)) { statusMenu = true }
@@ -322,13 +314,13 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             }
             ThemedPanel(Modifier.weight(1f).fillMaxHeight(), tilt = 0.6f) {
                 ThemedHeading("Key info")
-                KeyLine("Status", comic.status.labelFor(comic.kind))
-                KeyLine("Type", typeLabel)
-                comic.totalChapters?.let { KeyLine("Total", "$it ${comic.kind.unit.lowercase()}") }
-                KeyLine("Added", df.format(Date(comic.addedAt)))
-                KeyLine("Updated", df.format(Date(comic.updatedAt)))
-                comic.altTitles.firstOrNull()?.let { KeyLine("Also", it) }
-                comic.linkedSources().takeIf { it.isNotEmpty() }?.let { s -> KeyLine("Info from", s.joinToString(" · ") { it.label }) }
+                ThemedKeyLine("Status", comic.status.labelFor(comic.kind))
+                ThemedKeyLine("Type", typeLabel)
+                comic.totalChapters?.let { ThemedKeyLine("Total", "$it ${comic.kind.unit.lowercase()}") }
+                ThemedKeyLine("Added", df.format(Date(comic.addedAt)))
+                ThemedKeyLine("Updated", df.format(Date(comic.updatedAt)))
+                comic.altTitles.firstOrNull()?.let { ThemedKeyLine("Also", it) }
+                comic.linkedSources().takeIf { it.isNotEmpty() }?.let { s -> ThemedKeyLine("Info from", s.joinToString(" · ") { it.label }) }
             }
         }
 
@@ -377,8 +369,8 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         // Titles and genres.
         ThemedPanel {
             ThemedHeading("Titles", "${comic.altTitles.size + 1}")
-            KeyLine("Title", comic.title)
-            comic.altTitles.forEach { KeyLine("Also", it) }
+            ThemedKeyLine("Title", comic.title)
+            comic.altTitles.forEach { ThemedKeyLine("Also", it) }
             if (comic.genres.isNotEmpty()) {
                 ThemedHeading("Genres")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -390,9 +382,9 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         // Links and sources.
         if (comic.linkedSources().isNotEmpty() || !comic.link.isNullOrBlank() || comic.releaseNote != null) ThemedPanel {
             ThemedHeading("Links")
-            comic.linkedSources().forEach { s -> KeyLine(s.label, "linked") }
-            comic.link?.takeIf { it.isNotBlank() }?.let { KeyLine("Link", it) }
-            comic.releaseNote?.let { KeyLine("Latest", it) }
+            comic.linkedSources().forEach { s -> ThemedKeyLine(s.label, "linked") }
+            comic.link?.takeIf { it.isNotBlank() }?.let { ThemedKeyLine("Link", it) }
+            comic.releaseNote?.let { ThemedKeyLine("Latest", it) }
         }
 
         // Actions.
@@ -411,42 +403,6 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     }
 
     if (extrasDialog) ExtrasDialog(comic.extraChapters, onDismiss = { extrasDialog = false }) { vm.setExtras(it); extrasDialog = false }
-}
-
-/** One "label  value" line in a key-info panel. */
-@Composable
-private fun KeyLine(label: String, value: String) {
-    val terminal = LocalToonStyle.current.theme == ToonTheme.GREEN_SCREEN
-    Row {
-        Text(if (terminal) label.uppercase() else label, Modifier.width(82.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun AnnotatedNotRated() = buildAnnotatedString {
-    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)) { append("Not rated") }
-}
-
-@Composable
-private fun RoundCounterButton(label: String, tonal: Boolean, onClick: () -> Unit) {
-    val s = LocalToonStyle.current
-    val outlined = s.outline != null
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = when {
-            tonal && outlined -> MaterialTheme.colorScheme.primary
-            tonal -> MaterialTheme.colorScheme.primaryContainer
-            outlined -> MaterialTheme.colorScheme.surface
-            else -> MaterialTheme.colorScheme.surfaceVariant
-        },
-        contentColor = if (tonal && !outlined) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        border = s.outline,
-        modifier = Modifier.hardShadow(CircleShape, s.smallShadow, s.shadowColor),
-    ) {
-        Text(label, Modifier.padding(horizontal = 18.dp, vertical = 9.dp), style = MaterialTheme.typography.labelLarge)
-    }
 }
 
 @Composable

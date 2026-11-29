@@ -395,8 +395,6 @@ fun CollectionPane(
     modifier: Modifier = Modifier,
     onOpenBinder: (Long?) -> Unit,
     onOpenCard: (Long) -> Unit,
-    onAddCard: () -> Unit = {},
-    onImport: () -> Unit = {},
     onScan: () -> Unit = {},
     onExpansions: () -> Unit = {},
     onPokedex: () -> Unit = {},
@@ -435,7 +433,7 @@ fun CollectionPane(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (sel?.active == true) 140.dp else 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "header") { ValueHeader(st, vm, history, refreshing, onAddCard, onImport, onScan, onRefresh = {
+        item(key = "header") { ValueHeader(st, vm, history, refreshing, onRefresh = {
             vm.refreshPrices { n ->
                 Toast.makeText(context, if (n < 0) "Couldn't refresh prices (offline?)" else "Updated $n prices", Toast.LENGTH_SHORT).show()
             }
@@ -485,18 +483,13 @@ fun CollectionPane(
         when (CollectionView.entries[view]) {
             CollectionView.OVERVIEW -> {
                 fun open(v: CollectionView, s: CardSort? = null) { view = v.ordinal; s?.let { sort = it.ordinal } }
-                item(key = "actions") {
+                // Places the view chips above don't lead to. (Folders, Trade, Wishlist, Sets, Rarities and
+                // Price moves are the chips; Import is under the + button.)
+                if (!st.readOnly) item(key = "actions") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (!st.readOnly) item { QuickAction(ShelfIcons.Scan, "Scan", onScan) }
-                        item { QuickAction(ShelfIcons.Binder, "Folders") { open(CollectionView.BINDERS) } }
-                        item { QuickAction(ShelfIcons.Trade, "Trade") { open(CollectionView.TRADE) } }
-                        if (!st.readOnly) item { QuickAction(ShelfIcons.Trend, "Price moves") { open(CollectionView.MOVERS) } }
-                        item { QuickAction(ShelfIcons.Heart, "Wishlist") { open(CollectionView.WISHLIST) } }
+                        item { QuickAction(ShelfIcons.Scan, "Scan", onScan) }
                         item { QuickAction(ShelfIcons.Sets, "Expansions", onExpansions) }
-                        if (!st.readOnly && (myGames.isEmpty() || CardGame.POKEMON in myGames) && (selectedGame == null || selectedGame == CardGame.POKEMON)) item { QuickAction(ShelfIcons.Grid, "Pokédex", onPokedex) }
-                        item { QuickAction(ShelfIcons.Sets, "My sets") { open(CollectionView.SETS) } }
-                        item { QuickAction(ShelfIcons.Trend, "Rarities") { open(CollectionView.RARITIES) } }
-                        if (!st.readOnly) item { QuickAction(ShelfIcons.Import, "Import", onImport) }
+                        if ((myGames.isEmpty() || CardGame.POKEMON in myGames) && (selectedGame == null || selectedGame == CardGame.POKEMON)) item { QuickAction(ShelfIcons.Grid, "Pokédex", onPokedex) }
                     }
                 }
                 val owned = shownCards.filter { !it.wishlist }
@@ -725,7 +718,7 @@ fun CollectionPane(
 }
 
 @Composable
-private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, history: List<ValuePoint>, refreshing: Boolean, onAdd: () -> Unit, onImport: () -> Unit, onScan: () -> Unit, onRefresh: () -> Unit) {
+private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, history: List<ValuePoint>, refreshing: Boolean, onRefresh: () -> Unit) {
     val s = st.summary
     ToonCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
