@@ -60,6 +60,14 @@ object ShelfIcons {
     val Friends = people(false)
     val FriendsSelected = people(true)
 
+    // One person in a circle.
+    private const val RING = "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"
+    private fun person(filled: Boolean) = icon(
+        "Profile", filled, listOf(RING), listOf(RING, "M9 10A3 3 0 1 0 15 10A3 3 0 1 0 9 10Z", "M6.4 18.4C7.6 16.4 9.6 15.3 12 15.3S16.4 16.4 17.6 18.4"),
+    )
+    val Profile = person(false)
+    val ProfileSelected = person(true)
+
     // Quick actions.
     val Scan = icon(
         "Scan", false, emptyList(),

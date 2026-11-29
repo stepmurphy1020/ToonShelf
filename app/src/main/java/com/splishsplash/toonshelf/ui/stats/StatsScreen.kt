@@ -149,7 +149,7 @@ fun StatsScreen(vm: StatsViewModel, onBack: () -> Unit, onOpenEntry: (Long) -> U
 
 /** Three headline numbers, MAL-style. */
 @Composable
-private fun HeadlineTiles(st: SectionStats) {
+internal fun HeadlineTiles(st: SectionStats) {
     val approx = if (st.estimatedEntries > 0) "≈ " else ""
     val tiles = if (st.section == Section.WATCH) listOf(
         approx + "%.1f".format(st.days) to "Days watched",
@@ -177,7 +177,7 @@ private fun HeadlineTiles(st: SectionStats) {
  * counts never depend on telling the colours apart.
  */
 @Composable
-private fun StatusCard(st: SectionStats) {
+internal fun StatusCard(st: SectionStats) {
     val colors = LocalStatusColors.current
     val style = LocalToonStyle.current
     ToonCard {
@@ -212,7 +212,7 @@ private fun StatusCard(st: SectionStats) {
 }
 
 @Composable
-private fun TotalsCard(st: SectionStats) {
+internal fun TotalsCard(st: SectionStats) {
     val rows = buildList {
         if (st.section == Section.WATCH) {
             add("Episodes watched" to formatNumber(st.units))
@@ -251,7 +251,7 @@ private fun TotalsCard(st: SectionStats) {
 
 /** Scores 10 → 1 as single-colour bars, each with its count; the most common score sets the scale. */
 @Composable
-private fun ScoreCard(st: SectionStats) {
+internal fun ScoreCard(st: SectionStats) {
     val max = (st.scoreDistribution.values.maxOrNull() ?: 0).coerceAtLeast(1)
     ToonCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -281,7 +281,7 @@ private fun ScoreCard(st: SectionStats) {
 }
 
 @Composable
-private fun GenresCard(st: SectionStats) {
+internal fun GenresCard(st: SectionStats) {
     ToonCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Top genres", style = MaterialTheme.typography.titleSmall)

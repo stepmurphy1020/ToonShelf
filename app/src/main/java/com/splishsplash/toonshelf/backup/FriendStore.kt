@@ -25,6 +25,7 @@ data class FriendSummary(
     val live: Boolean = false,
     /** Set when the followed file couldn't be read last time (offline, unshared…). */
     val syncError: String? = null,
+    val avatar: com.splishsplash.toonshelf.data.Avatar = com.splishsplash.toonshelf.data.Avatar(),
 )
 
 /**
@@ -53,6 +54,7 @@ class FriendStore(private val context: Context) {
                     watch = s.comics.count { it.kind.section == Section.WATCH },
                     live = followedUri(s.ownerId) != null,
                     syncError = errors[s.ownerId],
+                    avatar = s.ownerAvatar,
                 )
             }
             .sortedBy { it.name.lowercase() }

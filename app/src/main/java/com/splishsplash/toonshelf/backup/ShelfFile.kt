@@ -16,6 +16,8 @@ data class SharedShelf(
     /** Their card collection (empty for files from before cards existed). */
     val cards: List<com.splishsplash.toonshelf.data.Card> = emptyList(),
     val binders: List<com.splishsplash.toonshelf.data.Binder> = emptyList(),
+    /** Their profile picture (empty for older files). */
+    val ownerAvatar: com.splishsplash.toonshelf.data.Avatar = com.splishsplash.toonshelf.data.Avatar(),
 )
 
 /**
@@ -33,6 +35,7 @@ object ShelfFile {
         now: Long = System.currentTimeMillis(),
         cards: List<com.splishsplash.toonshelf.data.Card> = emptyList(),
         binders: List<com.splishsplash.toonshelf.data.Binder> = emptyList(),
+        avatar: com.splishsplash.toonshelf.data.Avatar = com.splishsplash.toonshelf.data.Avatar(),
     ): String {
         val hidden = binders.filter { it.isPrivate }.map { it.id }.toSet()
         @Suppress("NAME_SHADOWING") val cards = cards.filter { it.binderId == null || it.binderId !in hidden }
@@ -48,7 +51,7 @@ object ShelfFile {
             put("type", TYPE)
             put("version", 1)
             put("exportedAt", now)
-            put("owner", JSONObject().put("id", ownerId).put("name", ownerName))
+            put("owner", JSONObject().put("id", ownerId).put("name", ownerName).apply { if (!avatar.isEmpty) put("avatar", avatar.toJson()) })
             put("comics", arr)
             if (cards.isNotEmpty() || binders.isNotEmpty()) {
                 // Local photos and downloaded images can't travel; friends see the web image.
@@ -77,6 +80,7 @@ object ShelfFile {
             comics = comics,
             cards = CardJson.decode(text).first,
             binders = CardJson.decode(text).second,
+            ownerAvatar = com.splishsplash.toonshelf.data.Avatar.fromJson(owner.optJSONObject("avatar")),
         )
     }
 }

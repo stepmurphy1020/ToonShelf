@@ -171,7 +171,7 @@ class FriendsViewModel(private val c: AppContainer) : ViewModel() {
         set(v) { c.prefs.shareReviews = v }
 
     suspend fun shelfJson(name: String, includeReviews: Boolean): String =
-        ShelfFile.encode(c.repository.getAll(), name, c.prefs.shelfOwnerId, includeReviews, cards = c.cards.getAll(), binders = c.cards.getBinders())
+        ShelfFile.encode(c.repository.getAll(), name, c.prefs.shelfOwnerId, includeReviews, cards = c.cards.getAll(), binders = c.cards.getBinders(), avatar = c.prefs.avatar.value)
 
     /** A picked file: a shelf goes to Friends; returns its owner id, or null when it isn't one. */
     suspend fun open(bytes: ByteArray): String? {
@@ -294,7 +294,7 @@ fun FriendsPane(vm: FriendsViewModel, onOpenFriend: (String) -> Unit, modifier: 
                         Modifier.size(44.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CoverImage(f.name, null, width = 30.dp, initialsSize = 12)
+                        com.splishsplash.toonshelf.ui.components.ProfileAvatar(f.name, f.avatar, 44.dp)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {

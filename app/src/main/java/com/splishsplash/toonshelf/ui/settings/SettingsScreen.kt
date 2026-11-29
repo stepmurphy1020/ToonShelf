@@ -136,6 +136,19 @@ class SettingsViewModel(val c: AppContainer) : ViewModel() {
 
 @Composable
 fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Unit) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { BackBar("Settings", onBack) },
+    ) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding()) {
+            SettingsContent(vm, onImport)
+        }
+    }
+}
+
+/** Every setting, as one column: the Settings screen and the Profile tab both show it. */
+@Composable
+fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
     val state by vm.backup.collectAsStateWithLifecycle()
     val choice by vm.theme.collectAsStateWithLifecycle()
     val disabled by vm.disabledSources.collectAsStateWithLifecycle()
@@ -168,14 +181,9 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            BackBar("Settings", onBack)
-        },
-    ) { pad ->
+    run {
         Column(
-            Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(),
+            Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Appearance

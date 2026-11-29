@@ -145,11 +145,15 @@ fun LibraryScreen(
     onPokedex: () -> Unit = {},
     onSearchCards: () -> Unit = {},
     onAddCardByHand: () -> Unit = {},
+    profileVm: com.splishsplash.toonshelf.ui.profile.ProfileViewModel? = null,
+    statsVm: com.splishsplash.toonshelf.ui.stats.StatsViewModel? = null,
+    settingsVm: com.splishsplash.toonshelf.ui.settings.SettingsViewModel? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val friends by friendsVm.friends.collectAsStateWithLifecycle()
-    // 0 = Read/Watch (by section), 1 = Collection, 2 = Friends.
+    // 0 = Read/Watch (by section), 1 = Collection, 2 = Friends, 3 = Profile.
     var extraTab by rememberSaveable { mutableStateOf(0) }
+    val profileTab = extraTab == 3
     val friendsTab = extraTab == 2
     val collectionTab = extraTab == 1
     val collection by collectionVm.state.collectAsStateWithLifecycle()
@@ -164,10 +168,16 @@ fun LibraryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var menuOpen by remember { mutableStateOf(false) }
     var sheetOpen by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var confirmLookup by remember { mutableStateOf<List<Long>?>(null) }
+    var confirmLookup by remember { mutableStateOf<Pair<Section, List<Long>>?>(null) }
+    fun fillMissing(s: Section) {
+        scope.launch {
+            val ids = vm.idsNeedingLookup(s)
+            if (ids.isEmpty()) Toast.makeText(context, "Everything there already has its info", Toast.LENGTH_SHORT).show()
+            else confirmLookup = s to ids
+        }
+    }
     val section = filter.section
 
     fun closeSearch() { searchOpen = false; vm.setQuery("") }
@@ -205,7 +215,7 @@ fun LibraryScreen(
                                 )
                             } else {
                                 Text(
-                                    when (extraTab) { 1 -> "Collection"; 2 -> "Friends"; else -> if (section == Section.READ) "Reading" else "Watching" },
+                                    when (extraTab) { 1 -> "Collection"; 2 -> "Friends"; 3 -> "Profile"; else -> if (section == Section.READ) "Reading" else "Watching" },
                                     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                                 )
                             }
@@ -224,7 +234,7 @@ fun LibraryScreen(
                             }
                         }
                         // Add: straight to the form on Read / Watch; on Collection, a menu of every way to add cards.
-                        if (!searchOpen && !friendsTab && state.loaded) Box {
+                        if (!searchOpen && !friendsTab && !profileTab && state.loaded) Box {
                             var addMenu by remember { mutableStateOf(false) }
                             ThemedAddButton(onClick = { if (collectionTab) addMenu = true else onAdd(filter.addKind) }, label = if (collectionTab) "Add cards" else "Add a title")
                             DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
@@ -232,28 +242,6 @@ fun LibraryScreen(
                                 DropdownMenuItem(text = { Text("Scan cards") }, leadingIcon = { Icon(ShelfIcons.Scan, null) }, onClick = { addMenu = false; onScanCards() })
                                 DropdownMenuItem(text = { Text("Add by hand") }, leadingIcon = { Icon(ShelfIcons.Plus, null) }, onClick = { addMenu = false; onAddCardByHand() })
                                 DropdownMenuItem(text = { Text("Import cards") }, leadingIcon = { Icon(ShelfIcons.Import, null) }, onClick = { addMenu = false; onImportCards() })
-                            }
-                        }
-                        Box {
-                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More") }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                if (extraTab == 0) {
-                                    DropdownMenuItem(text = { Text("Fill missing info online") }, onClick = {
-                                        menuOpen = false
-                                        scope.launch {
-                                            val ids = vm.idsNeedingLookup()
-                                            if (ids.isEmpty()) Toast.makeText(context, "Everything here already has its info", Toast.LENGTH_SHORT).show()
-                                            else confirmLookup = ids
-                                        }
-                                    })
-                                    DropdownMenuItem(text = { Text("Find duplicates") }, onClick = { menuOpen = false; onDuplicates() })
-                                }
-                                DropdownMenuItem(text = { Text("My stats") }, onClick = { menuOpen = false; onStats() })
-                                DropdownMenuItem(
-                                    text = { Text("Settings") },
-                                    leadingIcon = { Icon(Icons.Default.Settings, null) },
-                                    onClick = { menuOpen = false; onSettings() },
-                                )
                             }
                         }
                     },
@@ -267,13 +255,15 @@ fun LibraryScreen(
                     BottomItem("Watch", ShelfIcons.Watch, ShelfIcons.WatchSelected, badge = state.newCounts[Section.WATCH] ?: 0),
                     BottomItem("Collection", ShelfIcons.Collection, ShelfIcons.CollectionSelected),
                     BottomItem("Friends", ShelfIcons.Friends, ShelfIcons.FriendsSelected),
+                    BottomItem("Profile", ShelfIcons.Profile, ShelfIcons.ProfileSelected),
                 ),
-                selected = when (extraTab) { 1 -> 2; 2 -> 3; else -> section.ordinal },
+                selected = when (extraTab) { 1 -> 2; 2 -> 3; 3 -> 4; else -> section.ordinal },
                 onSelect = { i ->
                     if (searchOpen) closeSearch()
                     when (i) {
                         2 -> extraTab = 1
                         3 -> extraTab = 2
+                        4 -> extraTab = 3
                         else -> { extraTab = 0; vm.setSection(Section.entries[i]) }
                     }
                 },
@@ -282,6 +272,14 @@ fun LibraryScreen(
     ) { pad ->
         if (friendsTab) {
             FriendsPane(friendsVm, onOpenFriend, Modifier.padding(pad))
+            return@Scaffold
+        }
+        if (profileTab && profileVm != null && statsVm != null && settingsVm != null) {
+            com.splishsplash.toonshelf.ui.profile.ProfilePane(
+                profileVm, statsVm, settingsVm, collectionVm, vm,
+                onFillMissing = ::fillMissing, onDuplicates = onDuplicates, onImport = onImport, onAllStats = onStats,
+                modifier = Modifier.padding(pad),
+            )
             return@Scaffold
         }
         if (collectionTab) {
@@ -382,13 +380,13 @@ fun LibraryScreen(
 
     if (sheetOpen) FilterSheet(filter, state.genres, onDismiss = { sheetOpen = false }, onApply = vm::setSheet)
 
-    confirmLookup?.let { ids ->
+    confirmLookup?.let { (lookSection, ids) ->
         AlertDialog(
             onDismissRequest = { confirmLookup = null },
             title = { Text("Fill missing info online?") },
             text = {
                 Text(
-                    "Looks up ${ids.size} ${if (ids.size == 1) "entry" else "entries"} on ${vm.sourceNames()} for covers and alternate titles. " +
+                    "Looks up ${ids.size} ${if (ids.size == 1) "entry" else "entries"} on ${vm.sourceNames(lookSection)} for covers and alternate titles. " +
                         "This takes about ${vm.estimateMinutes(ids.size)} min and keeps running if you leave the screen. " +
                         "Entries that already have a cover and most of their info are skipped. " +
                         "Your titles, progress, scores and reviews are never changed."

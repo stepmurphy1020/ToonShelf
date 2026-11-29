@@ -433,7 +433,8 @@ fun CollectionPane(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (sel?.active == true) 140.dp else 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "header") { ValueHeader(st, vm, history, refreshing, onRefresh = {
+        // Your own value lives on the Profile tab; a friend's collection still opens with theirs.
+        if (st.readOnly) item(key = "header") { ValueHeader(st, vm, history, refreshing, onRefresh = {
             vm.refreshPrices { n ->
                 Toast.makeText(context, if (n < 0) "Couldn't refresh prices (offline?)" else "Updated $n prices", Toast.LENGTH_SHORT).show()
             }
@@ -715,6 +716,20 @@ fun CollectionPane(
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = { pickGames = false }) { Text("Done") } },
     )
+}
+
+/** Your collection's value, chart and price refresh: the bottom of the Profile tab. */
+@Composable
+fun CollectionValueCard(vm: CollectionViewModel) {
+    val st by vm.state.collectAsStateWithLifecycle()
+    val history by vm.valueHistory.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    ValueHeader(st, vm, history, refreshing, onRefresh = {
+        vm.refreshPrices { n ->
+            Toast.makeText(context, if (n < 0) "Couldn't refresh prices (offline?)" else "Updated $n prices", Toast.LENGTH_SHORT).show()
+        }
+    })
 }
 
 @Composable

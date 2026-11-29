@@ -5,6 +5,8 @@ package com.splishsplash.toonshelf.ui.edit
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -315,7 +317,7 @@ fun EditScreen(
     }
 
     search?.let { s ->
-        FindOnlineSheet(s, onSearch = vm::runSearch, onPick = vm::pick, onDismiss = vm::closeSearch)
+        FindOnlineSheet(s, onSearch = vm::runSearch, onPick = { r, t -> vm.pick(r, t) }, onDismiss = vm::closeSearch)
     }
 
     if (urlDialog) {
@@ -394,14 +396,57 @@ private fun CollisionDialog(
     )
 }
 
+/** The titles you can keep for [m]: its main title, its other titles, then what you searched. */
+private fun titleChoices(m: OnlineResult, typed: String): List<String> =
+    (listOf(m.mainTitle) + m.altTitles + listOf(typed.trim()))
+        .filter { it.isNotBlank() }
+        .distinctBy { it.lowercase() }
+
+@Composable
+private fun TitleChoiceDialog(m: OnlineResult, typed: String, onChoose: (String) -> Unit, onDismiss: () -> Unit) {
+    val choices = titleChoices(m, typed)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Which title?") },
+        text = {
+            Column {
+                Text(
+                    "Pick the name to show on your shelf. The others are kept as alternate titles, so searching still finds it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(choices) { t ->
+                        val note = when {
+                            t == m.mainTitle -> "${m.source.label}'s title"
+                            t.equals(typed.trim(), ignoreCase = true) && t !in m.altTitles -> "What you searched"
+                            else -> null
+                        }
+                        Column(Modifier.fillMaxWidth().clickable { onChoose(t) }.padding(vertical = 10.dp)) {
+                            Text(t, style = MaterialTheme.typography.bodyLarge)
+                            note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 @Composable
 private fun FindOnlineSheet(
     s: OnlineSearch,
     onSearch: (String) -> Unit,
-    onPick: (OnlineResult) -> Unit,
+    onPick: (OnlineResult, String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf(s.query) }
+    // A result with other titles (or one that differs from what you typed) asks which title to keep.
+    var choosing by remember { mutableStateOf<OnlineResult?>(null) }
+    choosing?.let { m ->
+        TitleChoiceDialog(m, typed = s.query, onChoose = { t -> choosing = null; onPick(m, t) }, onDismiss = { choosing = null })
+    }
     // Drag-to-close is off: swiping through the results kept closing the sheet. Close with the X, back, or a tap outside.
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -430,6 +475,11 @@ private fun FindOnlineSheet(
                 s.loading || s.picking -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 s.error != null && s.results.isEmpty() -> Text(s.error, Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (!s.loading && s.waiting.isNotEmpty() && s.results.isNotEmpty()) Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("Still searching ${s.waiting.joinToString()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (!s.loading && s.failed.isNotEmpty() && s.results.isNotEmpty()) Text(
                 "Couldn't reach ${s.failed.joinToString()}",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -437,7 +487,7 @@ private fun FindOnlineSheet(
             )
             LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(s.results, key = { "${it.source.name}:${it.id}" }) { m ->
-                    ToonCard(onClick = { onPick(m) }) {
+                    ToonCard(onClick = { if (titleChoices(m, s.query).size > 1) choosing = m else onPick(m, null) }) {
                         Row(Modifier.padding(10.dp)) {
                             CoverImage(m.mainTitle, m.coverUrl, width = 54.dp, initialsSize = 14)
                             Spacer(Modifier.width(12.dp))

@@ -90,6 +90,8 @@ data class OnlineSearch(
     /** "SOURCE:id" → title of the shelf entry it already matches. */
     val onShelf: Map<String, String> = emptyMap(),
     val picking: Boolean = false,
+    /** Sources still answering while the first results are already showing. */
+    val waiting: List<String> = emptyList(),
 )
 
 sealed interface SaveOutcome {
@@ -174,35 +176,47 @@ class EditViewModel(private val c: AppContainer, private val editId: Long, start
                 _search.update { it?.copy(loading = false, error = hint) }
                 return@launch
             }
-            val perSource = c.lookup.searchAll(query, _form.value.kind)
-            val list = perSource.flatMap { it.results }
-            val failed = perSource.filter { it.error != null }.map { it.source.label }
+            val sources = c.lookup.activeSources(_form.value.kind)
+            val order = sources.map { it.source }
             val shelf = c.repository.comics.first()
             val selfId = _form.value.id
-            val onShelf = list.mapNotNull { r ->
-                val key = "${r.source.name}:${r.id}"
-                val hit = shelf.firstOrNull { s -> s.id != selfId && (key in s.sourceKeys() || TitleKeys.keys(s).any { it in r.keys() }) }
-                hit?.let { key to it.title }
-            }.toMap()
-            val error = when {
-                list.isNotEmpty() -> null
-                failed.size == perSource.size -> "No connection. You can still fill it in by hand."
-                else -> "Nothing found — you can still fill it in by hand."
+            val done = mutableListOf<com.splishsplash.toonshelf.online.SourceResults>()
+            _search.update { it?.copy(results = emptyList(), failed = emptyList(), onShelf = emptyMap(), waiting = sources.map { s -> s.source.label }) }
+            c.lookup.searchEach(query, _form.value.kind).collect { r ->
+                done += r
+                // Keep source order (MangaDex first) so the list doesn't reshuffle as answers arrive.
+                val list = done.sortedBy { order.indexOf(it.source) }.flatMap { it.results }
+                val failed = done.filter { it.error != null }.map { it.source.label }
+                val onShelf = list.mapNotNull { x ->
+                    val key = "${x.source.name}:${x.id}"
+                    val hit = shelf.firstOrNull { s -> s.id != selfId && (key in s.sourceKeys() || TitleKeys.keys(s).any { it in x.keys() }) }
+                    hit?.let { key to it.title }
+                }.toMap()
+                val waiting = sources.filter { s -> done.none { it.source == s.source } }.map { it.source.label }
+                val finished = waiting.isEmpty()
+                val error = when {
+                    list.isNotEmpty() || !finished -> null
+                    failed.size == done.size -> "No connection. You can still fill it in by hand."
+                    else -> "Nothing found — you can still fill it in by hand."
+                }
+                _search.update { it?.copy(loading = !finished && list.isEmpty(), results = list, failed = failed, onShelf = onShelf, error = error, waiting = waiting) }
             }
-            _search.update { it?.copy(loading = false, results = list, failed = failed, onShelf = onShelf, error = error) }
         }
     }
 
-    fun pick(result: OnlineResult) = viewModelScope.launch {
+    /** Fills the form from [result]; [title] (one of its titles, or what you typed) becomes the main title if given. */
+    fun pick(result: OnlineResult, title: String? = null) = viewModelScope.launch {
         _search.update { it?.copy(picking = true) }
         val full = c.lookup.details(result)
         val current = _form.value.toComic()
         val cover = if (current.coverUri == null) c.repository.coverFor(full)?.also { if (it.startsWith("/")) copiedCovers += it } else null
         val adopted = OnlineMapping.adopt(current, full, coverUri = cover)
+        val main = title?.trim()?.takeIf { it.isNotEmpty() } ?: adopted.title
+        val alts = if (main == adopted.title) adopted.altTitles else TitleKeys.dedupe(listOf(adopted.title) + adopted.altTitles, main)
         _form.update { f ->
             f.copy(
-                title = adopted.title,
-                alts = adopted.altTitles,
+                title = main,
+                alts = alts,
                 coverUri = adopted.coverUri,
                 total = adopted.totalChapters?.toString() ?: f.total,
                 type = adopted.type,

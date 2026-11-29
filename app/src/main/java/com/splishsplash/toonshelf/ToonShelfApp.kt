@@ -61,7 +61,7 @@ class AppContainer(context: Context) {
         // The shared shelf file friends follow: your name and your "include reviews" choice.
         ShelfFile.encode(
             repository.getAll(), prefs.shareName.ifBlank { "My" }, prefs.shelfOwnerId, prefs.shareReviews,
-            cards = cards.getAll(), binders = cards.getBinders(),
+            cards = cards.getAll(), binders = cards.getBinders(), avatar = prefs.avatar.value,
         )
     }
     val repository = ComicRepository(context, db) { autoBackup.scheduleSoon() }
@@ -203,6 +203,20 @@ class AppPrefs(context: Context) {
     var shareName: String
         get() = prefs.getString("shareName", null).orEmpty()
         set(v) { prefs.edit().putString("shareName", v.trim()).apply() }
+
+    /** Your profile picture: a photo, a Pokémon or a coloured initial. Travels on your shared shelf. */
+    private val _avatar = MutableStateFlow(
+        com.splishsplash.toonshelf.data.Avatar(
+            photo = prefs.getString("avatarPhoto", null),
+            dex = prefs.getInt("avatarDex", 0).takeIf { it > 0 },
+            color = prefs.getInt("avatarColor", 0),
+        )
+    )
+    val avatar: StateFlow<com.splishsplash.toonshelf.data.Avatar> = _avatar.asStateFlow()
+    fun setAvatar(a: com.splishsplash.toonshelf.data.Avatar) {
+        prefs.edit().putString("avatarPhoto", a.photo).putInt("avatarDex", a.dex ?: 0).putInt("avatarColor", a.color).apply()
+        _avatar.value = a
+    }
 
     /** The card games you collect; empty = all of them. Narrows Add card, the scanner, Expansions and the Collection tab's sections. */
     private val _myGames = MutableStateFlow(
