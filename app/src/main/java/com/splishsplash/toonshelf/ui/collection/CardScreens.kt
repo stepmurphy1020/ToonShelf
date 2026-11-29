@@ -494,7 +494,7 @@ fun CardDetailScreen(
                     Box {
                         CardImage(
                             c.name, c.game, c.imageUri ?: c.imageUrl,
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { bigImage = true }, corner = 10, greyed = ownedAny == 0,
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { bigImage = true }, corner = 10, greyed = ownedAny == 0, full = true,
                         )
                         if (owned > 0) ThemedStamp("×$owned", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
                     }
@@ -784,7 +784,7 @@ private fun CardImageViewer(name: String, game: CardGame, image: String?, onDism
                     }
                     .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
             ) {
-                CardImage(name, game, image, Modifier.fillMaxWidth(), corner = 14)
+                CardImage(name, game, image, Modifier.fillMaxWidth(), corner = 14, full = true)
             }
         }
     }

@@ -133,11 +133,18 @@ fun initialsOf(title: String): String {
  * User-Agent, as the metadata sites ask.
  */
 @Composable
-fun coverModel(uri: String?): Any? {
+fun coverModel(uri: String?, full: Boolean = false): Any? {
     val context = LocalPlatformContext.current
-    return remember(uri) {
+    return remember(uri, full) {
         when {
             uri.isNullOrBlank() -> null
+            // Full resolution (a card's own page, the full-screen view): never a small copy made for a list.
+            full -> ImageRequest.Builder(context)
+                .data(if (uri.startsWith("/")) File(uri) else uri)
+                .size(coil3.size.Size.ORIGINAL)
+                .memoryCacheKey("full:$uri")
+                .apply { if (!uri.startsWith("/")) httpHeaders(NetworkHeaders.Builder().set("User-Agent", Http.USER_AGENT).build()) }
+                .build()
             uri.startsWith("/") -> File(uri)
             else -> ImageRequest.Builder(context)
                 .data(uri)

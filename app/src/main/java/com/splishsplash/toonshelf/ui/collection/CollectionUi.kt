@@ -308,7 +308,7 @@ fun CardImage(card: Card, modifier: Modifier = Modifier, corner: Int = 8) =
 private val Greyscale = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
 
 @Composable
-fun CardImage(name: String, game: CardGame, image: String?, modifier: Modifier = Modifier, corner: Int = 8, greyed: Boolean = false) {
+fun CardImage(name: String, game: CardGame, image: String?, modifier: Modifier = Modifier, corner: Int = 8, greyed: Boolean = false, full: Boolean = false) {
     val s = LocalToonStyle.current
     val shape = RoundedCornerShape(corner.dp)
     val tint = gameColor(game)
@@ -321,11 +321,12 @@ fun CardImage(name: String, game: CardGame, image: String?, modifier: Modifier =
         // Initials until the picture arrives (they'd show through a greyed, see-through picture otherwise).
         var loaded by remember(image) { mutableStateOf(false) }
         if (!loaded) Text(initialsOf(name), color = lerp(tint, Color.Black, 0.35f), fontWeight = FontWeight.Bold)
-        coverModel(image)?.let {
+        coverModel(image, full)?.let {
             AsyncImage(
                 model = it, contentDescription = name, contentScale = ContentScale.Crop,
                 onSuccess = { loaded = true },
                 colorFilter = if (greyed) Greyscale else s.imageFilter,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 modifier = Modifier.fillMaxSize().let { m -> if (greyed) m.graphicsLayer { alpha = 0.45f } else m },
             )
         }
