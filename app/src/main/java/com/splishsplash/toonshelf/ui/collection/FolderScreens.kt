@@ -1,5 +1,6 @@
 package com.splishsplash.toonshelf.ui.collection
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -197,7 +198,7 @@ fun SmartFolderContents(
     val lookUp = rule.looksUpMissing && !st.readOnly
     var results by remember(binder.rule) { mutableStateOf(if (lookUp) vm.cachedMissing(rule) else null) }
     var error by remember(binder.rule) { mutableStateOf<String?>(null) }
-    var picked by remember { mutableStateOf<CardResult?>(null) }
+    var picked by remember { mutableStateOf<Int?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(binder.rule) {
         if (lookUp && results == null) vm.lookUpMissing(rule).fold({ results = it }, { error = it.message })
@@ -245,7 +246,7 @@ fun SmartFolderContents(
         }
         items(missing.size, key = { "miss-" + missing[it].first.sourceId }) { i ->
             val (r, wish) = missing[i]
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { if (wish != null) onOpenCard(wish.id) else picked = r }) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { picked = i }) {
                 Box {
                     CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth(), greyed = true)
                     if (wish != null) com.splishsplash.toonshelf.ui.components.Tag("Wanted", MaterialTheme.colorScheme.secondaryContainer, Modifier.align(Alignment.TopEnd).padding(4.dp))
@@ -255,18 +256,69 @@ fun SmartFolderContents(
             }
         }
     }
-    picked?.let { r ->
-        AlertDialog(
-            onDismissRequest = { picked = null },
-            title = { Text(r.name) },
-            text = { Text(listOfNotNull(r.setName, r.number?.let { "#$it" }, r.rarity).joinToString(" · ") + "\n\nYou don't have this one yet.") },
-            confirmButton = { ToonButton(onClick = { picked = null; vm.offerAdd(r); onAddPicked() }, small = true) { Text("I have it") } },
-            dismissButton = {
-                TextButton(onClick = {
-                    picked = null
-                    vm.want(r) { android.widget.Toast.makeText(context, "${r.name} is on your wishlist", android.widget.Toast.LENGTH_SHORT).show() }
-                }) { Text("Add to wishlist") }
-            },
+    picked?.let { start ->
+        MissingCardViewer(
+            missing, start, onDismiss = { picked = null },
+            onHave = { r -> picked = null; vm.offerAdd(r); onAddPicked() },
+            onWant = { r -> vm.want(r) { android.widget.Toast.makeText(context, "${r.name} is on your wishlist", android.widget.Toast.LENGTH_SHORT).show() } },
+            onOpen = { card -> picked = null; onOpenCard(card.id) },
         )
+    }
+}
+
+/**
+ * A missing card, full screen: the big picture, what it is, and I have it / Add to wishlist.
+ * Swipe sideways for the other cards you're missing.
+ */
+@Composable
+fun MissingCardViewer(
+    cards: List<Pair<CardResult, com.splishsplash.toonshelf.data.Card?>>, start: Int,
+    onDismiss: () -> Unit, onHave: (CardResult) -> Unit, onWant: (CardResult) -> Unit, onOpen: (com.splishsplash.toonshelf.data.Card) -> Unit,
+) {
+    if (cards.isEmpty()) return
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = start.coerceIn(0, cards.lastIndex)) { cards.size }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.92f)).clickable(onClick = onDismiss)) {
+            Column(Modifier.fillMaxSize().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.foundation.pager.HorizontalPager(
+                    pager, Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 36.dp), pageSpacing = 16.dp,
+                ) { page ->
+                    val r = cards[page].first
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        // Full colour here, so you can see the card you're after.
+                        CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth().clickable(enabled = false) {}, corner = 14)
+                    }
+                }
+                val (r, wish) = cards[pager.currentPage]
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surface).clickable(enabled = false) {}.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(r.name, style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        listOfNotNull(r.setName, r.number?.let { "#$it" }, r.rarity).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    r.priceFor(r.finishes.first())?.let {
+                        Text("About " + com.splishsplash.toonshelf.data.formatMoney(it), style = MaterialTheme.typography.titleSmall.merge(TabularNums))
+                    }
+                    Text(
+                        if (wish != null) "It's on your wishlist." else "You don't have this one yet." +
+                            if (cards.size > 1) "  ${pager.currentPage + 1} of ${cards.size} · swipe for more" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (wish != null) TextButton(onClick = { onOpen(wish) }) { Text("Open it") }
+                        else TextButton(onClick = { onWant(r) }) { Text("Add to wishlist") }
+                        Spacer(Modifier.weight(1f))
+                        ToonButton(onClick = { onHave(r) }) { Text("I have it") }
+                    }
+                }
+            }
+        }
     }
 }

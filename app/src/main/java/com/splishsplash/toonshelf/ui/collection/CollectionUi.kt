@@ -293,10 +293,13 @@ fun CardImage(name: String, game: CardGame, image: String?, modifier: Modifier =
             .let { m -> s.fineOutline?.let { m.border(it, shape) } ?: m },
         contentAlignment = Alignment.Center,
     ) {
-        Text(initialsOf(name), color = lerp(tint, Color.Black, 0.35f), fontWeight = FontWeight.Bold)
+        // Initials until the picture arrives (they'd show through a greyed, see-through picture otherwise).
+        var loaded by remember(image) { mutableStateOf(false) }
+        if (!loaded) Text(initialsOf(name), color = lerp(tint, Color.Black, 0.35f), fontWeight = FontWeight.Bold)
         coverModel(image)?.let {
             AsyncImage(
                 model = it, contentDescription = name, contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true },
                 colorFilter = if (greyed) Greyscale else s.imageFilter,
                 modifier = Modifier.fillMaxSize().let { m -> if (greyed) m.graphicsLayer { alpha = 0.45f } else m },
             )
