@@ -402,9 +402,17 @@ private fun FindOnlineSheet(
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf(s.query) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    // Drag-to-close is off: swiping through the results kept closing the sheet. Close with the X, back, or a tap outside.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetGesturesEnabled = false,
+    ) {
         Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-            Text("Find online", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Find online", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
+            }
             Text(
                 "Results from MangaDex, AniList, MangaUpdates, Kitsu and MyAnimeList (the ones switched on in Settings)",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -427,7 +435,7 @@ private fun FindOnlineSheet(
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(s.results, key = { "${it.source.name}:${it.id}" }) { m ->
                     ToonCard(onClick = { onPick(m) }) {
                         Row(Modifier.padding(10.dp)) {
