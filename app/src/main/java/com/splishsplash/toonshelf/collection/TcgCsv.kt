@@ -15,7 +15,29 @@ import java.util.concurrent.ConcurrentHashMap
  * collector number. Each set is two downloads, kept for a day.
  */
 object TcgCsv {
-    private const val BASE = "https://tcgcsv.com/tcgplayer/3"
+    private const val ROOT = "https://tcgcsv.com/tcgplayer"
+    /** TCGplayer's catalogues: English Pokémon, and Japanese Pokémon (priced in US dollars too). */
+    const val ENGLISH = 3
+    const val JAPANESE = 85
+
+    /** Japanese cards are looked up in the Japanese catalogue. */
+    fun categoryOf(card: com.splishsplash.toonshelf.data.Card): Int =
+        if (card.language.equals("Japanese", ignoreCase = true) || card.sourceId?.startsWith("jpn_") == true ||
+            DexImport.dexIdOf(card)?.startsWith("jpn_") == true) JAPANESE else ENGLISH
+
+    /** "Blaine&#x27;s Kangaskhan" → "Blaine's Kangaskhan": web pages' character codes, decoded. */
+    fun decodeHtml(s: String): String {
+        if ('&' !in s) return s
+        return Regex("&(#x[0-9a-fA-F]+|#\\d+|amp|quot|apos|lt|gt|nbsp);").replace(s) { m ->
+            when (val code = m.groupValues[1]) {
+                "amp" -> "&"; "quot" -> "\""; "apos" -> "'"; "lt" -> "<"; "gt" -> ">"; "nbsp" -> " "
+                else -> runCatching {
+                    val n = if (code.startsWith("#x")) code.substring(2).toInt(16) else code.substring(1).toInt()
+                    String(Character.toChars(n))
+                }.getOrDefault(m.value)
+            }
+        }
+    }
     private const val DAY = 24L * 60 * 60 * 1000
 
     /** Where downloads are kept between runs; set when the app starts. Null keeps them in memory only. */
@@ -41,6 +63,10 @@ object TcgCsv {
         return !(url.contains("images.pokemontcg.io") && url.contains("_hires")) && !url.contains("tcgplayer-cdn.tcgplayer.com")
     }
 
+    /** [card] with its name's character codes decoded ("Blaine&#x27;s" → "Blaine's"). */
+    fun cleanName(card: com.splishsplash.toonshelf.data.Card): com.splishsplash.toonshelf.data.Card =
+        decodeHtml(card.name).let { if (it == card.name) card else card.copy(name = it) }
+
     /** [card] with TCGplayer's scan as its picture. */
     fun withImage(card: com.splishsplash.toonshelf.data.Card, p: Product): com.splishsplash.toonshelf.data.Card =
         p.image?.let { card.copy(imageUrl = it, imageUri = it) } ?: card
@@ -60,7 +86,7 @@ object TcgCsv {
         return n.replace("promocards", "promos").let { if (it.endsWith("promo")) it + "s" else it }
     }
 
-    private val PREFIX = Regex("^(?:[A-Za-z]{1,5}\\d{0,2}[a-z]?\\s*[:\\-]\\s*|EX\\s+)")
+    private val PREFIX = Regex("^(?:[A-Za-z]{1,5}\\d{0,2}[A-Za-z+]{0,2}\\s*[:\\-]\\s*|EX\\s+)")
 
     /** The TCGplayer set for a Pokémon card database set name (and its PTCGO code when known). */
     fun groupFor(groups: List<Group>, setName: String?, code: String? = null): Group? {
@@ -104,22 +130,35 @@ object TcgCsv {
         }
         val out = HashMap<String, MutableList<Product>>()
         JSONObject(productsJson).optJSONArray("results").objs().forEach { p ->
-            val number = p.optJSONArray("extendedData").objs().firstOrNull { it.optString("name") == "Number" }?.optString("value")
-            val key = numberKey(number) ?: return@forEach
+            val ext = p.optJSONArray("extendedData").objs()
+            // Sealed products (packs, boxes) have no rarity or number; cards do.
+            if (ext.none { it.optString("name") == "Rarity" || it.optString("name") == "Number" }) return@forEach
+            val number = ext.firstOrNull { it.optString("name") == "Number" }?.optString("value")
             val id = p.optInt("productId")
-            out.getOrPut(key) { mutableListOf() } += Product(p.optString("name").trim(), p.optString("url").ifBlank { null }, prices[id].orEmpty(), id)
+            val product = Product(p.optString("name").trim(), p.optString("url").ifBlank { null }, prices[id].orEmpty(), id)
+            numberKey(number)?.let { out.getOrPut(it) { mutableListOf() } += product }
+            // Also by name, for old cards printed without a number ("Blaine's Kangaskhan").
+            out.getOrPut(NAME + nameKey(product.name)) { mutableListOf() } += product
         }
         return out
     }
 
     /** The product for a card: same number, and the same name when a number is shared. */
     fun pick(set: Map<String, List<Product>>, number: String?, name: String?): Product? {
-        val list = set[numberKey(number) ?: return null] ?: return null
+        val list = numberKey(number)?.let { set[it] }
+            // Not by number: the one card with that name, if there's exactly one.
+            ?: return name?.let { set[NAME + nameKey(it)]?.singleOrNull() }
         if (list.size == 1) return list.single()
         fun n(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
         val want = name?.let(::n).orEmpty()
         return list.firstOrNull { n(it.name) == want } ?: list.firstOrNull { want.isNotEmpty() && n(it.name).startsWith(want) } ?: list.first()
     }
+
+    private const val NAME = "name:"
+
+    /** "Kangaskhan ex - 192/165" and "Kangaskhan ex" → the same key. */
+    fun nameKey(name: String): String = decodeHtml(name).replace(Regex("\\s+-\\s+[A-Za-z]*\\d+[A-Za-z]*(/\\d+)?\\s*$"), "")
+        .lowercase().replace("pokémon", "pokemon").filter { it.isLetterOrDigit() }
 
     /** A finish's price, or the closest one: holo and normal stand in for each other when a card only comes one way. */
     fun priceFor(prices: Map<CardFinish, Double>, f: CardFinish): Double? = prices[f]
@@ -194,23 +233,30 @@ object TcgCsv {
     private val sets = ConcurrentHashMap<Int, Pair<Long, Map<String, List<Product>>>>()
 
     @Throws(IOException::class)
-    fun groups(): List<Group> = cached("groups.json", "$BASE/groups")?.let(::parseGroups).orEmpty()
+    fun groups(category: Int = ENGLISH): List<Group> =
+        cached(if (category == ENGLISH) "groups.json" else "$category-groups.json", "$ROOT/$category/groups")?.let(::parseGroups).orEmpty()
 
+    /** Group ids are unique across TCGplayer, so one cache serves both catalogues. */
     @Throws(IOException::class)
-    fun set(groupId: Int): Map<String, List<Product>> {
+    fun set(groupId: Int, category: Int = ENGLISH): Map<String, List<Product>> {
         val now = System.currentTimeMillis()
         sets[groupId]?.let { (at, s) -> if (now - at < DAY) return s }
-        val products = cached("$groupId-products.json", "$BASE/$groupId/products") ?: return emptyMap()
-        val prices = cached("$groupId-prices.json", "$BASE/$groupId/prices") ?: return emptyMap()
+        val products = cached("$groupId-products.json", "$ROOT/$category/$groupId/products") ?: return emptyMap()
+        val prices = cached("$groupId-prices.json", "$ROOT/$category/$groupId/prices") ?: return emptyMap()
         return parseSet(products, prices).also { sets[groupId] = now to it }
     }
 
     /** The TCGplayer product for a card, or null when the set or number isn't found. */
     @Throws(IOException::class)
-    fun find(setName: String?, number: String?, name: String?, code: String? = null): Product? {
-        val g = groupFor(groups(), setName, code) ?: return null
-        return pick(set(g.id), number, name)
+    fun find(setName: String?, number: String?, name: String?, code: String? = null, category: Int = ENGLISH): Product? {
+        val g = groupFor(groups(category), setName, code) ?: return null
+        return pick(set(g.id, category), number, name)
     }
+
+    /** The TCGplayer product for one of your cards, in the catalogue for its language. */
+    @Throws(IOException::class)
+    fun find(card: com.splishsplash.toonshelf.data.Card): Product? =
+        find(card.setName, card.number, card.name, category = categoryOf(card))
 
     private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 }

@@ -239,7 +239,7 @@ object DexImport {
     /** "Mega Kangaskhan ex - Mega Symphonia | Dex - for TCG Collectors" → name and set. */
     fun parseTitle(html: String): Pair<String, String?>? {
         val raw = Regex("<title>([^<]+)</title>").find(html)?.groupValues?.get(1) ?: return null
-        val t = raw.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"").substringBefore(" | Dex").trim()
+        val t = TcgCsv.decodeHtml(raw).substringBefore(" | Dex").trim()
         if (t.isEmpty() || t.startsWith("Dex")) return null
         val cut = t.lastIndexOf(" - ")
         return if (cut > 0) t.substring(0, cut).trim() to t.substring(cut + 3).trim() else t to null

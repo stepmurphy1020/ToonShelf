@@ -152,16 +152,17 @@ class CardRepository(
     }
 
     /** [c] with TCGplayer's sharp scan when its own picture is missing or small (Pokémon only). */
-    private suspend fun sharpen(c: Card): Card {
+    private suspend fun sharpen(card: Card): Card {
+        val c = TcgCsv.cleanName(card)
         if (!TcgCsv.wantsSharperImage(c)) return c
-        val product = withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c.setName, c.number, c.name) }.getOrNull() } ?: return c
+        val product = withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c) }.getOrNull() } ?: return c
         return TcgCsv.withImage(c, product)
     }
 
     /** Swaps a card's small picture for TCGplayer's sharp scan, if it has one. Returns the updated card, or null when nothing changed. */
     suspend fun sharperImage(card: Card): Card? {
         val better = sharpen(card)
-        if (better.imageUrl == card.imageUrl) return null
+        if (better == card) return null
         update(better)
         return better
     }
@@ -379,7 +380,7 @@ class CardRepository(
                 val r = found[c.sourceId]
                 // Pokémon: when the card database is down or doesn't have it, TCGplayer's price straight from the set and number.
                 val p = r?.priceFor(c.finish)
-                    ?: (if (game == CardGame.POKEMON) withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c.setName, c.number, c.name) }.getOrNull() }
+                    ?: (if (game == CardGame.POKEMON) withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c) }.getOrNull() }
                         ?.let { TcgCsv.priceFor(it.prices, c.finish) } else null)
                     ?: continue
                 if (r == null) { updated += c.copy(marketPrice = p, priceUpdatedAt = now).let { sharpen(it) }; continue }
@@ -395,7 +396,7 @@ class CardRepository(
             c.game == CardGame.POKEMON && c.sourceId == null && !c.setName.isNullOrBlank() && !c.number.isNullOrBlank() && DexImport.dexIdOf(c)?.startsWith("jpn_") != true
         }
         for (c in unlinked) {
-            val product = withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c.setName, c.number, c.name) }.getOrNull() } ?: continue
+            val product = withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c) }.getOrNull() } ?: continue
             val p = TcgCsv.priceFor(product.prices, c.finish)
             val pictured = if (TcgCsv.wantsSharperImage(c)) TcgCsv.withImage(c, product) else c
             if (p == null && pictured === c) continue
@@ -412,8 +413,13 @@ class CardRepository(
             kotlinx.coroutines.delay(250)
         }
         for (c in dexOnly) {
-            val p = dexPrices[DexImport.dexIdOf(c)]?.priceFor(c.finish) ?: continue
-            updated += c.copy(marketPrice = p, priceUpdatedAt = now)
+            // Japanese cards: Dex's price, else TCGplayer's Japanese one; and TCGplayer's sharp scan for the picture.
+            val product = withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c) }.getOrNull() }
+            val p = dexPrices[DexImport.dexIdOf(c)]?.priceFor(c.finish) ?: product?.let { TcgCsv.priceFor(it.prices, c.finish) }
+            var next = TcgCsv.cleanName(c)
+            if (product != null && TcgCsv.wantsSharperImage(next)) next = TcgCsv.withImage(next, product)
+            if (p != null) next = next.copy(marketPrice = p, priceUpdatedAt = now)
+            if (next != c) updated += next
         }
         if (updated.isNotEmpty()) dao.updateAll(updated)
         prefs.edit().putLong("pricesAt", now).apply()

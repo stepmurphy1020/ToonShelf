@@ -74,4 +74,29 @@ class TcgCsvTest {
         assertEquals(false, TcgCsv.wantsSharperImage(dex.copy(imageUri = "/data/photo.jpg")))
         assertEquals(false, TcgCsv.wantsSharperImage(dex.copy(game = CardGame.MAGIC)))
     }
+
+    @Test fun japaneseCardsMatchTheJapaneseCatalogue() {
+        val jp = TcgCsv.parseGroups(
+            """{"results":[{"groupId":23599,"name":"SV2a: Pokemon Card 151","abbreviation":"SV2a"},
+            {"groupId":24400,"name":"m1S: Mega Symphonia","abbreviation":"m1S"},{"groupId":23726,"name":"Challenge from the Darkness","abbreviation":""}]}"""
+        )
+        assertEquals(23599, TcgCsv.groupFor(jp, "Pokémon Card 151")?.id)
+        assertEquals(24400, TcgCsv.groupFor(jp, "Mega Symphonia")?.id)
+        assertEquals(23726, TcgCsv.groupFor(jp, "Challenge from the Darkness")?.id)
+
+        val products = """{"results":[
+            {"productId":566535,"name":"Kangaskhan ex - 192/165","extendedData":[{"name":"Rarity","value":"Super Rare"},{"name":"Number","value":"192/165"}]},
+            {"productId":575364,"name":"Blaine's Kangaskhan","extendedData":[{"name":"Rarity","value":"Uncommon"}]},
+            {"productId":1,"name":"Booster Box","extendedData":[]}]}"""
+        val set = TcgCsv.parseSet(products, """{"results":[]}""")
+        assertEquals(566535, TcgCsv.pick(set, "192", "Kangaskhan ex")?.id)
+        // Old cards have no printed number: matched by name (Dex's own number doesn't get in the way).
+        assertEquals(575364, TcgCsv.pick(set, "69", "Blaine&#x27;s Kangaskhan")?.id)
+        assertNull(TcgCsv.pick(set, "5", "Booster Box"))
+
+        val card = com.splishsplash.toonshelf.data.Card(game = CardGame.POKEMON, name = "Blaine&#x27;s Kangaskhan", language = "Japanese")
+        assertEquals(TcgCsv.JAPANESE, TcgCsv.categoryOf(card))
+        assertEquals("Blaine's Kangaskhan", TcgCsv.cleanName(card).name)
+        assertEquals("Pokémon & \"Co\" <3", TcgCsv.decodeHtml("Pok&#233;mon &amp; &quot;Co&quot; &lt;3"))
+    }
 }
