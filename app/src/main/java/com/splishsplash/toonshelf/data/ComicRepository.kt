@@ -70,6 +70,14 @@ class ComicRepository(
         onChanged()
     }
 
+    /** Clears the "new" badges on one tab (Read or Watch) without counting as you updating them. */
+    suspend fun clearNew(section: com.splishsplash.toonshelf.data.Section) {
+        val seen = dao.getAll().filter { it.kind.section == section && it.newReleaseAt != null }
+        if (seen.isEmpty()) return
+        seen.forEach { dao.update(it.copy(newReleaseAt = null)) }
+        onChanged()
+    }
+
     suspend fun setExtras(id: Long, extras: Int) {
         val c = dao.get(id) ?: return
         dao.update(c.copy(extraChapters = extras.coerceAtLeast(0), updatedAt = System.currentTimeMillis()))

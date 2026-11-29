@@ -356,6 +356,16 @@ fun LibraryScreen(
                     actionLabel = "Stop", onAction = vm::stopLookup,
                 ) else Banner(enrich.message.orEmpty(), actionLabel = "OK", onAction = vm::dismissLookupMessage)
             }
+            val fresh = state.newCounts[section] ?: 0
+            if (fresh > 0) item(key = "new") {
+                val what = if (section == Section.READ) "chapter" else "episode"
+                Banner(
+                    "$fresh title${if (fresh == 1) " has a new $what" else "s have new ${what}s"}",
+                    container = MaterialTheme.colorScheme.secondaryContainer,
+                    content = MaterialTheme.colorScheme.onSecondaryContainer,
+                    actionLabel = "Clear", onAction = vm::clearNew,
+                )
+            }
             if (state.duplicateGroups > 0) item(key = "dups") {
                 BubbleBanner(
                     "${state.duplicateGroups} possible duplicate${if (state.duplicateGroups == 1) "" else "s"}",

@@ -133,6 +133,9 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
 
     fun dismissFinish() { _finishPrompt.value = null }
 
+    /** Clears the "new" badges on the tab you're on. */
+    fun clearNew() = viewModelScope.launch { c.repository.clearNew(_filter.value.section) }
+
     /** Entries on this tab still missing info (no cover or most details), for "Fill missing info online". */
     suspend fun idsNeedingLookup(section: Section = _filter.value.section): List<Long> =
         c.repository.getAll().filter { it.kind.section == section && (it.needsLookup() || it.needsGenres()) }.map { it.id }
@@ -186,7 +189,8 @@ fun computeShelf(all: List<Comic>, f: LibraryFilter): LibraryState {
     }
     val rows = kindFiltered.filter { f.status == null || it.comic.status == f.status }.let { list ->
         when (f.sort) {
-            SortOrder.RECENTLY_UPDATED -> list.sortedByDescending { it.comic.updatedAt }
+            // A new chapter or episode counts as an update, so it comes to the top.
+            SortOrder.RECENTLY_UPDATED -> list.sortedByDescending { r -> lastActivity(r.comic) }
             SortOrder.TITLE -> list.sortedBy { TitleKeys.normalize(it.comic.title) }
             SortOrder.SCORE -> list.sortedWith(compareByDescending<LibraryRow> { it.comic.score ?: -1.0 }.thenBy { it.comic.title.lowercase() })
             SortOrder.CHAPTERS -> list.sortedByDescending { it.comic.chapter ?: -1.0 }
@@ -197,3 +201,7 @@ fun computeShelf(all: List<Comic>, f: LibraryFilter): LibraryState {
         .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
     return LibraryState(true, totals, kindCounts, rows, counts, 0, genres)
 }
+
+/** When an entry last changed: you updating it, or a new chapter or episode being found. */
+fun lastActivity(c: Comic): Long =
+    if (com.splishsplash.toonshelf.online.ReleaseCheck.hasNew(c)) maxOf(c.updatedAt, c.newReleaseAt ?: 0L) else c.updatedAt

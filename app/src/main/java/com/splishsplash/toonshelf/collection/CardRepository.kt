@@ -115,6 +115,8 @@ class CardRepository(
         }
     }
 
+    init { TcgCsv.cacheDir = context.cacheDir }
+
     val sources: Map<CardGame, CardSource> = listOf(PokemonCards(), ScryfallCards(), YgoCards(), OnePieceCards(onePiece)).associateBy { it.game }
     private val pacing = sources.keys.associateWith { Mutex() to LongArray(1) }
 
@@ -356,10 +358,16 @@ class CardRepository(
         val now = System.currentTimeMillis()
         val updated = ArrayList<Card>()
         for ((game, list) in all.groupBy { it.game }) {
-            val found = runCatching { paced(game) { sources.getValue(game).lookup(list.mapNotNull { it.sourceId }.distinct()) } }.getOrElse { continue }
+            val found = runCatching { paced(game) { sources.getValue(game).lookup(list.mapNotNull { it.sourceId }.distinct()) } }
+                .getOrElse { if (game == CardGame.POKEMON) emptyMap() else continue }
             for (c in list) {
-                val r = found[c.sourceId] ?: continue
-                val p = r.priceFor(c.finish) ?: continue
+                val r = found[c.sourceId]
+                // Pokémon: when the card database is down or doesn't have it, TCGplayer's price straight from the set and number.
+                val p = r?.priceFor(c.finish)
+                    ?: (if (game == CardGame.POKEMON) withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c.setName, c.number, c.name) }.getOrNull() }
+                        ?.let { TcgCsv.priceFor(it.prices, c.finish) } else null)
+                    ?: continue
+                if (r == null) { updated += c.copy(marketPrice = p, priceUpdatedAt = now); continue }
                 updated += c.copy(
                     marketPrice = p, priceUpdatedAt = now,
                     imageUrl = c.imageUrl ?: r.imageUrl, imageUri = c.imageUri ?: r.imageUrl,

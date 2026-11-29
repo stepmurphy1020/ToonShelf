@@ -24,9 +24,17 @@ data class CardResult(
     val year: String? = null,
     /** Extra details and marketplace prices, for the card's page. */
     val info: CardInfo? = null,
+    /** The set's printed code ("PBL"), when the database gives one; helps find it on TCGplayer. */
+    val printCode: String? = null,
 ) {
     val finishes: List<CardFinish> get() = prices.keys.toList().ifEmpty { listOf(CardFinish.NORMAL) }
+    /** The price for [f]; a card that only comes holo or only normal uses that price for either. */
     fun priceFor(f: CardFinish): Double? = prices[f] ?: prices.values.firstOrNull { it != null }.takeIf { prices.size == 1 }
+        ?: when (f) {
+            CardFinish.NORMAL -> prices[CardFinish.HOLO]
+            CardFinish.HOLO -> prices[CardFinish.NORMAL]
+            else -> null
+        }
 }
 
 interface CardSource {
@@ -108,13 +116,14 @@ class PokemonCards : CardSource {
             number?.let { append(" number:").append(it) }
         }
         val url = "https://api.pokemontcg.io/v2/cards?q=${Http.enc(q)}&pageSize=60&orderBy=-set.releaseDate"
-        return parseList(Http.fetch("Pokémon TCG API", url) ?: return emptyList())
+        // New sets have no prices in this database any more: TCGplayer's fill them in.
+        return TcgCsv.fill(parseList(Http.fetch("Pokémon TCG API", url) ?: return emptyList()), onlyMissing = true, maxSets = 6)
     }
 
-    override fun lookup(sourceIds: List<String>): Map<String, CardResult> = sourceIds.chunked(25).flatMap { chunk ->
+    override fun lookup(sourceIds: List<String>): Map<String, CardResult> = TcgCsv.fill(sourceIds.chunked(25).flatMap { chunk ->
         val q = chunk.joinToString(" OR ") { "id:\"$it\"" }
         parseList(Http.fetch("Pokémon TCG API", "https://api.pokemontcg.io/v2/cards?q=${Http.enc(q)}&pageSize=250") ?: return@flatMap emptyList())
-    }.associateBy { it.sourceId }
+    }, onlyMissing = false).associateBy { it.sourceId }
 
     companion object {
         fun finishOf(key: String): CardFinish = when (key) {
@@ -147,7 +156,7 @@ class PokemonCards : CardSource {
                 rarity = c.str("rarity"), setTotal = set.optInt("printedTotal").takeIf { it > 0 },
                 imageUrl = c.optJSONObject("images")?.let { it.str("large") ?: it.str("small") },
                 prices = byFinish, year = set.str("releaseDate")?.take(4),
-                info = CardInfoParser.pokemon(c),
+                info = CardInfoParser.pokemon(c), printCode = set.str("ptcgoCode"),
             )
         }
     }

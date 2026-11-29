@@ -1,0 +1,55 @@
+package com.splishsplash.toonshelf
+
+import com.splishsplash.toonshelf.collection.CardInfo
+import com.splishsplash.toonshelf.collection.CardResult
+import com.splishsplash.toonshelf.collection.TcgCsv
+import com.splishsplash.toonshelf.data.CardFinish
+import com.splishsplash.toonshelf.data.CardGame
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class TcgCsvTest {
+    private val groups = TcgCsv.parseGroups(
+        """{"results":[{"groupId":24688,"name":"ME05: Pitch Black","abbreviation":"PBL"},
+        {"groupId":604,"name":"Base Set","abbreviation":"BS"},{"groupId":1,"name":"SM - Cosmic Eclipse","abbreviation":"CEC"},
+        {"groupId":2,"name":"SV: Scarlet & Violet Promo Cards","abbreviation":"SVP"},{"groupId":3,"name":"McDonald's Promos 2022","abbreviation":null},
+        {"groupId":4,"name":"SV01: Scarlet & Violet Base Set","abbreviation":"SVI"}]}"""
+    )
+
+    @Test fun setsMatchTheirTcgplayerNames() {
+        assertEquals(24688, TcgCsv.groupFor(groups, "Pitch Black")?.id)
+        assertEquals(1, TcgCsv.groupFor(groups, "Cosmic Eclipse")?.id)
+        assertEquals(2, TcgCsv.groupFor(groups, "Scarlet & Violet Black Star Promos")?.id)
+        assertEquals(3, TcgCsv.groupFor(groups, "McDonald's Collection 2022")?.id)
+        assertEquals(4, TcgCsv.groupFor(groups, "Scarlet & Violet")?.id)
+        assertEquals(604, TcgCsv.groupFor(groups, "Base", "BS")?.id)
+        assertNull(TcgCsv.groupFor(groups, "Nothing Like It"))
+    }
+
+    @Test fun pricesJoinByNumberAndFinish() {
+        val products = """{"results":[{"productId":10,"name":"Tropius","url":"https://www.tcgplayer.com/product/10",
+            "extendedData":[{"name":"Number","value":"001/084"}]},{"productId":11,"name":"Booster Pack","extendedData":[]}]}"""
+        val prices = """{"results":[{"productId":10,"marketPrice":0.06,"midPrice":0.15,"subTypeName":"Normal"},
+            {"productId":10,"marketPrice":null,"midPrice":0.22,"subTypeName":"Reverse Holofoil"}]}"""
+        val set = TcgCsv.parseSet(products, prices)
+        val p = TcgCsv.pick(set, "1", "Tropius")!!
+        assertEquals(mapOf(CardFinish.NORMAL to 0.06, CardFinish.REVERSE_HOLO to 0.22), p.prices)
+        assertEquals("1", TcgCsv.numberKey("001/084"))
+        assertEquals("sv1", TcgCsv.numberKey("SV001"))
+
+        val bare = CardResult(CardGame.POKEMON, "me5-1", "Tropius", "Pitch Black", "ME5", "1", null, 84, null,
+            mapOf(CardFinish.NORMAL to null), info = CardInfo(emptyList()))
+        val filled = TcgCsv.merge(bare, p)
+        assertEquals(0.06, filled.priceFor(CardFinish.NORMAL)!!, 0.0)
+        assertEquals(0.22, filled.priceFor(CardFinish.REVERSE_HOLO)!!, 0.0)
+        assertEquals("TCGplayer", filled.info!!.pricesFor(CardFinish.NORMAL).first().market)
+    }
+
+    @Test fun aHoloOnlyCardIsPricedWhenSavedAsNormal() {
+        val r = CardResult(CardGame.POKEMON, "x", "Rare", null, null, "5", null, null, null,
+            mapOf(CardFinish.HOLO to 3.0, CardFinish.REVERSE_HOLO to 4.0))
+        assertEquals(3.0, r.priceFor(CardFinish.NORMAL)!!, 0.0)
+        assertEquals(2.0, TcgCsv.priceFor(mapOf(CardFinish.NORMAL to 2.0, CardFinish.REVERSE_HOLO to 1.0), CardFinish.HOLO)!!, 0.0)
+    }
+}
