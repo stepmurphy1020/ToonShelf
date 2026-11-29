@@ -35,7 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.splishsplash.toonshelf.ui.components.ThemedScaffold as Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -544,8 +544,12 @@ private fun MiniLibrary() {
     val s = LocalToonStyle.current
     val cs = MaterialTheme.colorScheme
     val edge = s.fineOutline
+    // Field Scanner: the light screen sits in the red casing, as in the app.
+    val scanner = s.theme == ToonTheme.SCANNER
     Column(
-        Modifier.fillMaxSize().background(cs.background).padding(8.dp),
+        Modifier.fillMaxSize()
+            .let { m -> if (scanner) m.background(com.splishsplash.toonshelf.ui.components.Casing).padding(6.dp).clip(RoundedCornerShape(8.dp)).border(3.dp, com.splishsplash.toonshelf.ui.components.Bezel, RoundedCornerShape(8.dp)) else m }
+            .background(cs.background).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(Modifier.width(38.dp).height(6.dp).clip(CircleShape).background(cs.onBackground))

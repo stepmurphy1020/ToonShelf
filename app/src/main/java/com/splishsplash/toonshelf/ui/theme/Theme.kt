@@ -220,8 +220,9 @@ private val ScannerStatus = StatusColors(
 )
 
 /** Field Scanner: a glossy red research gadget with cream trim, white panels and a teal scan light. */
+/** Field Scanner's screen (the light panel in the bezel); the red casing around it is [ScannerCasing]. */
 private val ScannerScheme = lightColorScheme(
-    background = Color(0xFFC41E2D), onBackground = Color(0xFFFFFFFF),
+    background = Color(0xFFE9EDF1), onBackground = Color(0xFF1C2431),
     surface = Color(0xFFFFFFFF), onSurface = Color(0xFF1C2431),
     surfaceVariant = Color(0xFFE9EDF1), onSurfaceVariant = Color(0xFF4E5A6B),
     surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF4F6F8), surfaceContainer = Color(0xFFFFFFFF),
@@ -235,6 +236,17 @@ private val ScannerScheme = lightColorScheme(
     outline = Color(0xFFC7D0D9), outlineVariant = Color(0xFFDDE3E9),
     error = Color(0xFFB00020), onError = Color(0xFFFFFFFF), errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
     inverseSurface = Color(0xFF1C2431), inverseOnSurface = Color(0xFFF4F6F8), scrim = Color(0x991C2431),
+)
+
+/** Field Scanner's casing: the top and bottom bars sit on the red, with light text; menus are dark. */
+private val ScannerCasing = ScannerScheme.copy(
+    background = Color.Transparent, onBackground = Color.White,
+    surface = Color.Transparent, onSurface = Color.White, onSurfaceVariant = Color(0xFFFFE3E5),
+    surfaceVariant = Color(0xFF8E0F1D),
+    surfaceContainer = Color(0xFF1C2431), surfaceContainerLow = Color(0xFF1C2431), surfaceContainerHigh = Color(0xFF263042),
+    surfaceContainerHighest = Color(0xFF263042), surfaceContainerLowest = Color(0xFF1C2431),
+    primary = Color(0xFFF1E6D6), onPrimary = Color(0xFF1C2431),
+    outline = Color(0xFFF1E6D6),
 )
 
 /** What's drawn over the whole screen in a theme. */
@@ -366,6 +378,9 @@ object ToonThemes {
         ToonTheme.SCREENTONE -> ScreentoneScheme
         ToonTheme.SCANNER -> ScannerScheme
     }
+
+    /** Field Scanner's casing colours, for the bars around the screen. */
+    val scannerCasing get() = ScannerCasing
 
     fun style(t: ToonTheme): ToonStyle = when (t) {
         ToonTheme.PASTEL_LIGHT, ToonTheme.PASTEL_DARK -> {

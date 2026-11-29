@@ -2,6 +2,7 @@
 
 package com.splishsplash.toonshelf.ui.library
 
+import androidx.compose.ui.draw.shadow
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -47,7 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
+import com.splishsplash.toonshelf.ui.components.ThemedScaffold as Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -645,6 +646,24 @@ fun FinishSheet(comic: Comic, onComplete: () -> Unit, onDismiss: () -> Unit) {
 @Composable
 private fun AddButton(onClick: () -> Unit, label: String) {
     val st = LocalToonStyle.current
+    // Field Scanner: a glowing teal lens with a cream ring.
+    if (st.theme == com.splishsplash.toonshelf.ui.theme.ToonTheme.SCANNER) {
+        val teal = androidx.compose.ui.graphics.Color(0xFF17C8C2)
+        Surface(
+            onClick = onClick, shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = androidx.compose.ui.graphics.Color(0xFF05302F),
+            modifier = Modifier.padding(horizontal = 4.dp).size(42.dp)
+                .shadow(10.dp, CircleShape, ambientColor = teal, spotColor = teal)
+                .border(3.dp, com.splishsplash.toonshelf.ui.components.Cream, CircleShape),
+        ) {
+            Box(
+                Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)
+                    .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(androidx.compose.ui.graphics.Color(0xFF9BFFF9), teal, androidx.compose.ui.graphics.Color(0xFF0B6E6A)))),
+                contentAlignment = Alignment.Center,
+            ) { Icon(ShelfIcons.Plus, contentDescription = label) }
+        }
+        return
+    }
     val paper = st.outline != null
     Surface(
         onClick = onClick, shape = CircleShape,

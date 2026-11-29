@@ -1,5 +1,7 @@
 package com.splishsplash.toonshelf.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,8 +48,10 @@ data class BottomItem(val label: String, val icon: ImageVector, val selectedIcon
 fun ShelfBottomBar(items: List<BottomItem>, selected: Int, onSelect: (Int) -> Unit) {
     val s = LocalToonStyle.current
     val cs = MaterialTheme.colorScheme
-    val paper = s.outline != null
-    Surface(color = if (paper) cs.surface else cs.surface, tonalElevation = 0.dp, shadowElevation = if (paper) 0.dp else 10.dp) {
+    // Field Scanner: cream pill keys on the red casing, the selected one glowing teal.
+    val scanner = s.theme == com.splishsplash.toonshelf.ui.theme.ToonTheme.SCANNER
+    val paper = s.outline != null && !scanner
+    Surface(color = if (scanner) androidx.compose.ui.graphics.Color.Transparent else cs.surface, tonalElevation = 0.dp, shadowElevation = if (paper || scanner) 0.dp else 10.dp) {
         Column {
             if (paper) HorizontalDivider(thickness = 2.dp, color = (s.outline?.brush as? androidx.compose.ui.graphics.SolidColor)?.value?.copy(alpha = 1f) ?: s.ink)
             Row(
@@ -56,8 +60,11 @@ fun ShelfBottomBar(items: List<BottomItem>, selected: Int, onSelect: (Int) -> Un
             ) {
                 items.forEachIndexed { i, item ->
                     val on = i == selected
-                    val pill by animateColorAsState(if (on) (if (paper) cs.primary else cs.primaryContainer) else cs.surface.copy(alpha = 0f), label = "pill")
-                    val tint = if (on) (if (paper) s.onAccentColor else cs.onPrimaryContainer) else cs.onSurfaceVariant
+                    val pill by animateColorAsState(
+                        when { scanner && on -> androidx.compose.ui.graphics.Color(0xFF17C8C2); scanner -> Cream; on -> if (paper) cs.primary else cs.primaryContainer; else -> cs.surface.copy(alpha = 0f) },
+                        label = "pill",
+                    )
+                    val tint = when { scanner && on -> androidx.compose.ui.graphics.Color(0xFF05302F); scanner -> Bezel; on -> if (paper) s.onAccentColor else cs.onPrimaryContainer; else -> cs.onSurfaceVariant }
                     val shape = RoundedCornerShape(16.dp)
                     Column(
                         Modifier.weight(1f)
@@ -70,7 +77,10 @@ fun ShelfBottomBar(items: List<BottomItem>, selected: Int, onSelect: (Int) -> Un
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            Modifier.width(60.dp).height(32.dp).clip(shape).background(pill)
+                            Modifier.width(60.dp).height(32.dp)
+                                .let { m -> if (scanner && on) m.shadow(10.dp, shape, ambientColor = androidx.compose.ui.graphics.Color(0xFF17C8C2), spotColor = androidx.compose.ui.graphics.Color(0xFF17C8C2)) else m }
+                                .clip(shape).background(pill)
+                                .let { m -> if (scanner) m.border(2.dp, if (on) Cream else androidx.compose.ui.graphics.Color(0xFFCDBFA9), shape) else m }
                                 .let { m -> if (on && paper) m.border(2.dp, s.shadowColor, shape) else m },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -82,7 +92,7 @@ fun ShelfBottomBar(items: List<BottomItem>, selected: Int, onSelect: (Int) -> Un
                             item.label, Modifier.padding(top = 4.dp),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (on) (if (paper) s.ink else cs.primary) else cs.onSurfaceVariant,
+                            color = when { scanner && on -> androidx.compose.ui.graphics.Color.White; scanner -> androidx.compose.ui.graphics.Color(0xFFFFE3E5); on -> if (paper) s.ink else cs.primary; else -> cs.onSurfaceVariant },
                         )
                     }
                 }
