@@ -967,10 +967,14 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
         binderId = k.binderId, wishlist = k.wishlist, notes = k.notes, base = k,
     )
 
+    /** Opened with a scanned card or Pop: back returns to the scanner instead of the card search. */
+    var fromScan = false
+        private set
+
     init {
         if (editId != 0L) viewModelScope.launch {
             c.cards.get(editId)?.let { k -> _form.value = formOf(k) }
-        } else when (val p = c.cards.takePendingScan()) {
+        } else when (val p = c.cards.takePendingScan().also { fromScan = it is com.splishsplash.toonshelf.collection.PendingScan.Pick || it is com.splishsplash.toonshelf.collection.PendingScan.Draft }) {
             is com.splishsplash.toonshelf.collection.PendingScan.Pick -> { _form.update { it.copy(game = p.result.game) }; pick(p.result) }
             is com.splishsplash.toonshelf.collection.PendingScan.Draft -> {
                 val f = _form.value
@@ -1097,7 +1101,7 @@ fun CardEditScreen(vm: CardEditViewModel, onClose: () -> Unit, onSaved: (Long) -
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackBar(if (f.id != 0L) "Edit card" else if (editing) "Card details" else "Add a card", onBack = { if (editing && f.id == 0L) vm.backToSearch() else onClose() }) {
+            BackBar(if (f.id != 0L) "Edit card" else if (editing) "Card details" else "Add a card", onBack = { if (editing && f.id == 0L && f.game.hasDatabase && !vm.fromScan) vm.backToSearch() else onClose() }) {
                 if (editing) ToonButton(
                     onClick = { scope.launch { vm.save()?.let(onSaved) } }, enabled = f.name.isNotBlank(), small = true,
                     modifier = Modifier.padding(end = 8.dp),

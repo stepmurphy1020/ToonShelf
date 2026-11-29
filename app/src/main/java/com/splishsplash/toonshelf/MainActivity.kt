@@ -150,6 +150,15 @@ private inline fun <reified VM : ViewModel> containerViewModel(key: String? = nu
  * redrawing mid-tap) does nothing, and the first screen is never popped, so the app can't be left
  * with no screen at all (a blank page).
  */
+/**
+ * Opens [route] in place of the page you're on. Hopping from card to card (evolutions, variants)
+ * or season to season doesn't pile up pages, so back takes you out to where you came from.
+ */
+private fun androidx.navigation.NavHostController.swap(route: String) {
+    val here = currentBackStackEntry?.destination?.id
+    navigate(route) { if (here != null) popUpTo(here) { inclusive = true } }
+}
+
 private fun androidx.navigation.NavHostController.back() {
     if (previousBackStackEntry == null) return
     if (currentBackStackEntry?.lifecycle?.currentState != androidx.lifecycle.Lifecycle.State.RESUMED) return
@@ -245,7 +254,7 @@ fun ToonShelfNav() {
                 onEdit = {},
                 onDelete = {},
                 onOpenBinder = { bid -> nav.navigate("binder/$bid") },
-                onOpenCard = { cid -> nav.navigate("card/$cid") },
+                onOpenCard = { cid -> nav.swap("card/$cid") },
                 preview = r,
             )
         }
@@ -259,7 +268,7 @@ fun ToonShelfNav() {
                 onEdit = { cid -> nav.navigate("card/edit?id=$cid") },
                 onDelete = { card -> scope.launch { c.cards.delete(card) }; nav.back() },
                 onOpenBinder = { bid -> nav.navigate("binder/$bid") },
-                onOpenCard = { cid -> nav.navigate("card/$cid") },
+                onOpenCard = { cid -> nav.swap("card/$cid") },
             )
         }
         composable(
@@ -405,7 +414,7 @@ fun ToonShelfNav() {
                 vm = containerViewModel("detail-$id") { DetailViewModel(it, id) },
                 onBack = { nav.back() },
                 onEdit = { nav.navigate("edit?id=$it") },
-                onOpen = { other -> nav.navigate("detail/$other") },
+                onOpen = { other -> nav.swap("detail/$other") },
             )
         }
         composable(

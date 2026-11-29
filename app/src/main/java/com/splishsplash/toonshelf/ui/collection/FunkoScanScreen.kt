@@ -165,7 +165,9 @@ fun FunkoScanScreen(vm: FunkoScanViewModel, onBack: () -> Unit, onOpenAdd: () ->
     val busy by vm.busy.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val opened by vm.opened.collectAsStateWithLifecycle()
-    LaunchedEffect(opened) { if (opened > 0) onOpenAdd() }
+    // Remembered per visit, so coming back from the form doesn't open it again.
+    var seen by remember { mutableStateOf(opened) }
+    LaunchedEffect(opened) { if (opened != seen) { seen = opened; onOpenAdd() } }
     var mode by remember { mutableStateOf(FunkoMode.BARCODE) }
     var locked by remember { mutableStateOf(false) }
     val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
