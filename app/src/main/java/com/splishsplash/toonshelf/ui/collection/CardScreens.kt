@@ -2,6 +2,11 @@
 
 package com.splishsplash.toonshelf.ui.collection
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -446,6 +451,7 @@ fun CardDetailScreen(
     LaunchedEffect(card?.name) { card?.let { friendsWith = vm.friendsOwning(it) } }
     LaunchedEffect(card?.name) { card?.let { evo = vm.evolution(it) } }
     var shownFinish by remember(cardId, preview) { mutableStateOf<CardFinish?>(null) }
+    var bigImage by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -467,7 +473,9 @@ fun CardDetailScreen(
         val owned = ownedIn(finish)
         val ownedAny = variants.sumOf { ownedIn(it) }
         val wanted = !isPreview && c.wishlist
-        val market = info?.priceFor(finish) ?: c.marketPrice
+        // Your custom market price, when you've set one, counts instead of the found price.
+        val custom = c.manualValue.takeIf { !isPreview && finish == c.finish }
+        val market = custom ?: info?.priceFor(finish) ?: c.marketPrice
         val binder = st.binders.firstOrNull { it.id == c.binderId && it.kind == BinderKind.BINDER }.takeIf { !isPreview }
         val smart = st.binders.filter { it.kind == BinderKind.SMART && SmartRule.decode(it.rule).matches(c) }
         val tiles = MarketLinks.tiles(c, info?.info, finish)
@@ -484,7 +492,10 @@ fun CardDetailScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(0.42f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box {
-                        CardImage(c.name, c.game, c.imageUri ?: c.imageUrl, Modifier.fillMaxWidth(), corner = 10, greyed = ownedAny == 0)
+                        CardImage(
+                            c.name, c.game, c.imageUri ?: c.imageUrl,
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { bigImage = true }, corner = 10, greyed = ownedAny == 0,
+                        )
                         if (owned > 0) ThemedStamp("×$owned", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
                     }
                     if (variants.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -523,7 +534,7 @@ fun CardDetailScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ThemedBox("Owned", when { owned > 0 -> "×$owned"; wanted -> "Wanted"; else -> "–" }, Modifier.weight(1f))
-                        ThemedBox("Market", market?.let(::formatMoney) ?: "–", Modifier.weight(1f))
+                        ThemedBox(if (custom != null) "Market (custom)" else "Market", market?.let(::formatMoney) ?: "–", Modifier.weight(1f))
                     }
                 }
             }
@@ -738,6 +749,7 @@ fun CardDetailScreen(
             },
         )
     }
+    if (bigImage && card != null) CardImageViewer(card.name, card.game, card.imageUri ?: card.imageUrl) { bigImage = false }
     if (confirm && card != null) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Delete this card?") },
@@ -745,6 +757,37 @@ fun CardDetailScreen(
         confirmButton = { ToonButton(onClick = { confirm = false; onDelete(card) }, small = true) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
     )
+}
+
+/** The card, as big as the screen allows: pinch to zoom, drag to look around, double-tap to reset, tap outside to close. */
+@Composable
+private fun CardImageViewer(name: String, game: CardGame, image: String?, onDismiss: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.9f)).clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss,
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.fillMaxWidth().padding(20.dp)
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            offset = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else offset + pan
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero })
+                    }
+                    .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+            ) {
+                CardImage(name, game, image, Modifier.fillMaxWidth(), corner = 14)
+            }
+        }
+    }
 }
 
 /** "Your 2 copies are worth $24.80. You paid $0.20; that's up $24.60 since you added them." */

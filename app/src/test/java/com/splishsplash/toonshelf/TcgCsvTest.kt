@@ -14,7 +14,8 @@ class TcgCsvTest {
         """{"results":[{"groupId":24688,"name":"ME05: Pitch Black","abbreviation":"PBL"},
         {"groupId":604,"name":"Base Set","abbreviation":"BS"},{"groupId":1,"name":"SM - Cosmic Eclipse","abbreviation":"CEC"},
         {"groupId":2,"name":"SV: Scarlet & Violet Promo Cards","abbreviation":"SVP"},{"groupId":3,"name":"McDonald's Promos 2022","abbreviation":null},
-        {"groupId":4,"name":"SV01: Scarlet & Violet Base Set","abbreviation":"SVI"}]}"""
+        {"groupId":4,"name":"SV01: Scarlet & Violet Base Set","abbreviation":"SVI"},
+        {"groupId":23323,"name":"Trading Card Game Classic","abbreviation":"CLB"}]}"""
     )
 
     @Test fun setsMatchTheirTcgplayerNames() {
@@ -24,6 +25,7 @@ class TcgCsvTest {
         assertEquals(3, TcgCsv.groupFor(groups, "McDonald's Collection 2022")?.id)
         assertEquals(4, TcgCsv.groupFor(groups, "Scarlet & Violet")?.id)
         assertEquals(604, TcgCsv.groupFor(groups, "Base", "BS")?.id)
+        assertEquals(23323, TcgCsv.groupFor(groups, "Trading Card Game Classic: Blastoise & Suicune ex Deck")?.id)
         assertNull(TcgCsv.groupFor(groups, "Nothing Like It"))
     }
 
@@ -51,5 +53,14 @@ class TcgCsvTest {
             mapOf(CardFinish.HOLO to 3.0, CardFinish.REVERSE_HOLO to 4.0))
         assertEquals(3.0, r.priceFor(CardFinish.NORMAL)!!, 0.0)
         assertEquals(2.0, TcgCsv.priceFor(mapOf(CardFinish.NORMAL to 2.0, CardFinish.REVERSE_HOLO to 1.0), CardFinish.HOLO)!!, 0.0)
+    }
+
+    @Test fun sharedNumbersAreToldApartByName() {
+        val products = """{"results":[
+            {"productId":1,"name":"Lugia ex","extendedData":[{"name":"Number","value":"017/034"}]},
+            {"productId":2,"name":"Kangaskhan","extendedData":[{"name":"Number","value":"017/034"}]}]}"""
+        val prices = """{"results":[{"productId":1,"marketPrice":1.28,"subTypeName":"Holofoil"},{"productId":2,"marketPrice":2.54,"subTypeName":"Normal"}]}"""
+        val p = TcgCsv.pick(TcgCsv.parseSet(products, prices), "17", "Kangaskhan")!!
+        assertEquals(2.54, TcgCsv.priceFor(p.prices, CardFinish.NORMAL)!!, 0.0)
     }
 }

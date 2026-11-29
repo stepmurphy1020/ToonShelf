@@ -50,6 +50,9 @@ object TcgCsv {
             groups.firstOrNull { setKey(it.name) == want }?.let { return it }
             groups.firstOrNull { setKey(it.name.replace(PREFIX, "")) == want }?.let { return it }
             groups.firstOrNull { setKey(it.name.replace(PREFIX, "")) == want + "baseset" }?.let { return it }
+            // A product inside a bigger set ("Trading Card Game Classic: Blastoise & Suicune ex Deck" is in
+            // "Trading Card Game Classic"): the longest set name it starts with. Cards are then told apart by name.
+            groups.filter { g -> setKey(g.name).let { it.length >= 10 && want.startsWith(it) } }.maxByOrNull { setKey(it.name).length }?.let { return it }
         }
         if (code != null) groups.filter { it.abbreviation.equals(code, ignoreCase = true) }.singleOrNull()?.let { return it }
         return null

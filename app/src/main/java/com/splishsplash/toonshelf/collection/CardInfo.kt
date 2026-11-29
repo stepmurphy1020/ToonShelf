@@ -136,7 +136,8 @@ object MarketLinks {
     /** What to search for: name, then the number and set so the right printing comes first. */
     fun query(c: Card): String =
         if (c.game == CardGame.FUNKO) listOfNotNull("Funko Pop", c.name, c.number?.let { "#$it" }, c.rarity?.substringBefore(" · ")).joinToString(" ")
-        else listOfNotNull(c.name, c.number?.takeIf { c.game != CardGame.YUGIOH }, c.setName).joinToString(" ")
+        // Only the set's main name: "Trading Card Game Classic: Blastoise & Suicune ex Deck" would pull in Blastoise and Suicune listings.
+        else listOfNotNull(c.name, c.number?.takeIf { c.game != CardGame.YUGIOH }, c.setName?.substringBefore(':')?.trim()?.ifEmpty { null }).joinToString(" ")
 
     private fun cardmarketGame(g: CardGame) = when (g) {
         CardGame.POKEMON -> "Pokemon"; CardGame.MAGIC -> "Magic"; CardGame.YUGIOH -> "YuGiOh"; CardGame.ONE_PIECE -> "OnePiece"
