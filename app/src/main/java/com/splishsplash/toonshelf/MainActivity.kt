@@ -228,6 +228,7 @@ fun ToonShelfNav() {
                 onBack = { nav.popBackStack() },
                 onEdit = { cid -> nav.navigate("card/edit?id=$cid") },
                 onDelete = { card -> scope.launch { c.cards.delete(card) }; nav.popBackStack() },
+                onOpenBinder = { bid -> nav.navigate("binder/$bid") },
             )
         }
         composable(
@@ -258,9 +259,9 @@ fun ToonShelfNav() {
         composable("card/scan?binder={binder}", arguments = listOf(navArgument("binder") { type = NavType.LongType; defaultValue = -1L })) { entry ->
             val binder = entry.arguments?.getLong("binder") ?: -1L
             ScanScreen(
-                vm = containerViewModel { ScanViewModel(it) },
+                vm = containerViewModel { ScanViewModel(it, binder.takeIf { b -> b > 0 }) },
                 onBack = { nav.popBackStack() },
-                onOpenAdd = { nav.navigate("card/edit?id=0&binder=$binder&scan=${System.nanoTime().toInt() or 1}") },
+                onOpenAdd = { into -> nav.navigate("card/edit?id=0&binder=${into ?: -1}&scan=${System.nanoTime().toInt() or 1}") },
             )
         }
         composable("cards/import") {
@@ -295,7 +296,7 @@ fun ToonShelfNav() {
             )
         }
         composable("pokedex") {
-            PokedexScreen(vm = containerViewModel { PokedexViewModel(it) }, onBack = { nav.popBackStack() }, onOpenCard = { cid -> nav.navigate("card/$cid") })
+            PokedexScreen(vm = containerViewModel { PokedexViewModel(it) }, onBack = { nav.popBackStack() }, onOpenCard = { cid -> nav.navigate("card/$cid") }, onOpenBinder = { bid -> nav.navigate("binder/$bid") })
         }
         composable("cards/dex") {
             DexImportScreen(vm = containerViewModel { DexImportViewModel(it) }, onClose = { nav.popBackStack("library", inclusive = false) })

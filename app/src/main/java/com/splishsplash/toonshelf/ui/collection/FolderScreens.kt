@@ -191,6 +191,7 @@ fun SmartFolderContents(
     binder: Binder,
     owned: List<com.splishsplash.toonshelf.data.Card>, st: CollectionState, vm: CollectionViewModel,
     onOpenCard: (Long) -> Unit, onAddPicked: () -> Unit,
+    sel: CardSelection? = null,
 ) {
     val rule = SmartRule.decode(binder.rule)
     val lookUp = rule.looksUpMissing && !st.readOnly
@@ -217,8 +218,11 @@ fun SmartFolderContents(
         }
         items(sorted.size, key = { "own-" + sorted[it].id }) { i ->
             val c = sorted[i]
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onOpenCard(c.id) }) {
-                CardImage(c, Modifier.fillMaxWidth())
+            Column(Modifier.fillMaxWidth()) {
+                Box(Modifier.selectableTile(sel, c.id) { onOpenCard(c.id) }) {
+                    CardImage(c, Modifier.fillMaxWidth())
+                    SelectedMark(sel != null && c.id in sel)
+                }
                 Text(c.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(c.setCode ?: c.setName, c.number?.let { "#$it" }).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

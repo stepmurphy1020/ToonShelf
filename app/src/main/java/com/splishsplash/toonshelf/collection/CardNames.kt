@@ -71,6 +71,15 @@ object CardNames {
         .flatMap { c -> listOfNotNull(c.name, c.subject, c.name.removeSuffix(" ex").removeSuffix(" EX").removeSuffix(" GX").removeSuffix(" V").removeSuffix(" VMAX").removeSuffix(" VSTAR")) }
         .filter { it.isNotBlank() }.toSet()
 
+    private val suffix = Regex("\\s+(ex|EX|GX|V|VMAX|VSTAR|V-UNION|BREAK|LV\\.X|Lv\\.X|Prime|LEGEND|δ|☆|★)$")
+
+    /** "Scrafty ex" -> "Scrafty", "Charizard VMAX" -> "Charizard": the name a smart folder looks for. */
+    fun baseName(name: String): String {
+        var n = name.trim()
+        while (true) { val m = suffix.find(n) ?: break; n = n.substring(0, m.range.first).trim() }
+        return n.ifEmpty { name.trim() }
+    }
+
     /** Scryfall's autocomplete: up to 20 Magic card names for what's typed. */
     fun parseScryfall(json: String): List<String> = runCatching {
         val a = JSONObject(json).optJSONArray("data") ?: return emptyList()

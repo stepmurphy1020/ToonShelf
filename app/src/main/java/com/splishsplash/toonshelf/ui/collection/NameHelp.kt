@@ -108,7 +108,10 @@ fun SmartNameHelp(game: CardGame?, text: String, onText: (String) -> Unit) {
 @Composable
 fun FolderPickerDialog(
     title: String, binders: List<Binder>, askHave: Boolean,
-    onDismiss: () -> Unit, onPick: (binderId: Long?, newName: String?, wanted: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    /** Offers "No binder" too, when given. */
+    onNone: (() -> Unit)? = null,
+    onPick: (binderId: Long?, newName: String?, wanted: Boolean) -> Unit,
 ) {
     var wanted by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
@@ -141,7 +144,7 @@ fun FolderPickerDialog(
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = { onNone?.let { TextButton(onClick = it) { Text("No binder") } } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

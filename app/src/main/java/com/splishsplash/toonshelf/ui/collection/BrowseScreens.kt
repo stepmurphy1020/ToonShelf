@@ -253,13 +253,14 @@ class PokedexViewModel(private val c: AppContainer) : ViewModel() {
     val entries: StateFlow<List<DexEntry>?> = _entries.asStateFlow()
     val cards: StateFlow<List<Card>> = c.cards.cards.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     init { viewModelScope.launch { _entries.value = c.cards.pokedex() } }
+    fun smartFolderFor(name: String, open: (Long) -> Unit) = viewModelScope.launch { open(c.cards.smartFolderFor(com.splishsplash.toonshelf.data.CardGame.POKEMON, name)) }
 }
 
 private val Silhouette = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
 /** Every Pokémon in National Pokédex order: the ones you have a card of in colour, the rest greyed out. */
 @Composable
-fun PokedexScreen(vm: PokedexViewModel, onBack: () -> Unit, onOpenCard: (Long) -> Unit) {
+fun PokedexScreen(vm: PokedexViewModel, onBack: () -> Unit, onOpenCard: (Long) -> Unit, onOpenBinder: (Long) -> Unit = {}) {
     val entries by vm.entries.collectAsStateWithLifecycle()
     val cards by vm.cards.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
@@ -294,7 +295,7 @@ fun PokedexScreen(vm: PokedexViewModel, onBack: () -> Unit, onOpenCard: (Long) -
             }
             items(shown, key = { it.number }) { d ->
                 val have = caught[d.number]
-                ToonCard(onClick = { if (have != null) open = d }) {
+                ToonCard(onClick = { open = d }) {
                     Column(Modifier.fillMaxWidth().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         AsyncImage(
                             model = d.sprite, contentDescription = d.name, contentScale = ContentScale.Fit,
@@ -315,7 +316,8 @@ fun PokedexScreen(vm: PokedexViewModel, onBack: () -> Unit, onOpenCard: (Long) -
             onDismissRequest = { open = null },
             title = { Text("#${d.number} ${d.name}") },
             text = {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (mine.isEmpty()) Text("You don't have a ${d.name} card yet. A smart folder shows every one, greyed out until you get it.")
+                else LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(mine, key = { it.id }) { c ->
                         Column(Modifier.width(110.dp).clickable { open = null; onOpenCard(c.id) }) {
                             CardImage(c, Modifier.fillMaxWidth())
@@ -324,7 +326,8 @@ fun PokedexScreen(vm: PokedexViewModel, onBack: () -> Unit, onOpenCard: (Long) -
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { open = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { open = null; vm.smartFolderFor(d.name, onOpenBinder) }) { Text("Smart folder") } },
+            dismissButton = { TextButton(onClick = { open = null }) { Text("Close") } },
         )
     }
 }

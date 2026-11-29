@@ -356,6 +356,36 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onImport: () -> Un
                     "daily and a minute after you change something. Restore on a new phone with Your lists › Import a list.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // No setup needed: a dated file in Downloads every week.
+            if (com.splishsplash.toonshelf.backup.WeeklyBackup.supported) {
+                var weekly by remember { mutableStateOf(com.splishsplash.toonshelf.backup.WeeklyBackup.enabled(context)) }
+                var weeklyLast by remember { mutableStateOf(com.splishsplash.toonshelf.backup.WeeklyBackup.last(context)) }
+                ToonCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Weekly backup to Downloads", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "A dated file in Downloads/ToonShelf each week; the last ${com.splishsplash.toonshelf.backup.WeeklyBackup.KEEP} are kept. " +
+                                        "It stays on this phone, so also copy one somewhere safe now and then. Last: " +
+                                        (if (weeklyLast == 0L) "never" else DateUtils.getRelativeTimeSpanString(weeklyLast).toString()) + ".",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            androidx.compose.material3.Switch(checked = weekly, onCheckedChange = { on ->
+                                weekly = on; com.splishsplash.toonshelf.backup.WeeklyBackup.setEnabled(context, on)
+                            })
+                        }
+                        if (weekly) ToonButton(onClick = {
+                            scope.launch {
+                                val r = com.splishsplash.toonshelf.backup.WeeklyBackup.write(context, vm.c.fullBackupJson())
+                                weeklyLast = com.splishsplash.toonshelf.backup.WeeklyBackup.last(context)
+                                Toast.makeText(context, r.fold({ "Saved Downloads/ToonShelf/$it" }, { "Couldn't save: ${it.message}" }), Toast.LENGTH_LONG).show()
+                            }
+                        }, kind = ButtonKind.OUTLINED, small = true) { Text("Back up to Downloads now") }
+                    }
+                }
+            }
             if (state.permissionLost) Banner(
                 "ToonShelf lost access to a backup place. Pick it again below to keep backing up.",
                 container = MaterialTheme.colorScheme.errorContainer,

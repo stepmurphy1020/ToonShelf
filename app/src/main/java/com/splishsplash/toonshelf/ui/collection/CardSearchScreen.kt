@@ -67,6 +67,7 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import kotlinx.coroutines.flow.map
 import com.splishsplash.toonshelf.collection.toCard
+import androidx.compose.foundation.layout.navigationBarsPadding
 
 /** Card search: your own collection, or the card databases for the games you collect. */
 class CardSearchViewModel(private val c: AppContainer) : ViewModel() {
@@ -131,12 +132,21 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
     val binders by vm.binders.collectAsStateWithLifecycle()
     var folderFor by remember { mutableStateOf<CardResult?>(null) }
     var moving by remember { mutableStateOf<Card?>(null) }
+    val sel = rememberSelection()
     val ownNames = remember(cards) { com.splishsplash.toonshelf.collection.CardNames.ownNames(cards, null).toList() }
     val gameNames = rememberKnownNames(CardGame.fromName(game))
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val g = CardGame.fromName(game)
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackBar("Search cards", onBack) }) { pad ->
+    val q0 = query.trim().lowercase()
+    val found = if (online1 || q0.isEmpty()) emptyList() else sortCards(
+        cards.filter { c -> listOfNotNull(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year, c.rarity).any { it.lowercase().contains(q0) } },
+        CardSort.NAME,
+    )
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background, topBar = { BackBar("Search cards", onBack) },
+        bottomBar = { if (!online1) BulkBar(sel, cards, found, Modifier.navigationBarsPadding()) },
+    ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToonChip(selected = !online1, onClick = { online1 = false }, label = "My collection")
@@ -158,20 +168,15 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
                 onPick = { n -> query = n; if (online1) vm.search(g, n) },
             )
             if (!online1) {
-                val q = query.trim().lowercase()
-                val found = if (q.isEmpty()) emptyList() else sortCards(
-                    cards.filter { c -> listOfNotNull(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year, c.rarity).any { it.lowercase().contains(q) } },
-                    CardSort.NAME,
-                )
-                if (q.isEmpty()) Text("Type to search everything you own and want.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (q0.isEmpty()) Text("Type to search everything you own and want.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else if (found.isEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Nothing in your collection matches \"$query\".", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ToonButton(onClick = { online1 = true; vm.search(g, query) }, kind = ButtonKind.OUTLINED, small = true) { Text("Find \"$query\" in the card databases") }
                 }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(found, key = { it.id }) { c ->
-                        CardRow(c, onClick = { onOpenCard(c.id) }) {
-                            if (!c.wishlist) androidx.compose.material3.IconButton(onClick = { moving = c }) {
+                        CardRow(c, onClick = { onOpenCard(c.id) }, sel = sel) {
+                            if (!c.wishlist && !sel.active) androidx.compose.material3.IconButton(onClick = { moving = c }) {
                                 Icon(com.splishsplash.toonshelf.ui.components.ShelfIcons.Binder, "Put in a binder")
                             }
                         }

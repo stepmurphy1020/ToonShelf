@@ -73,6 +73,10 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
             val decks: List<Pair<String, List<com.splishsplash.toonshelf.collection.DeckCard>>> = emptyList(),
             /** Cards imported on an earlier run that now belong in a folder's binder: Dex card id to folder. */
             val moves: List<Pair<String, String>> = emptyList(),
+            /** Wanted cards here that you now own on Dex: they become owned. */
+            val got: List<Pair<com.splishsplash.toonshelf.data.Card, CardDraft>> = emptyList(),
+            /** Wanted cards left out because they're already here. */
+            val alreadyHave: Int = 0,
         ) : Phase
         data class Problem(val message: String) : Phase
     }
@@ -227,9 +231,11 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
             _phase.value = Phase.Resolving(done + i + 1, done + missing.size)
             delay(150)
         }
-        val drafts = DexImport.drafts(fresh, found, titles, binder = "Dex", now = System.currentTimeMillis())
+        val sync = DexImport.sync(DexImport.drafts(fresh, found, titles, binder = "Dex", now = System.currentTimeMillis()), c.cards.getAll())
+        val drafts = sync.add
         _phase.value = Phase.Preview(
-            name, drafts, copies = fresh.sumOf { it.quantity }, matched = fresh.count { it.cardId in found },
+            name, drafts, copies = drafts.sumOf { it.card.quantity } + sync.got.size, matched = fresh.count { it.cardId in found },
+            got = sync.got, alreadyHave = sync.alreadyHave,
             skipped = skipped, entryIds = fresh.flatMap { it.entryIds },
             decks = plan.decks.map { (deckName, ts) -> deckName to DexImport.deckCards(ts, found, titles) },
             moves = moves,
@@ -239,6 +245,10 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
     fun import(onDone: (String) -> Unit) = viewModelScope.launch {
         val p = _phase.value as? Phase.Preview ?: return@launch
         val n = c.cards.importDrafts(p.drafts)
+        val now = System.currentTimeMillis()
+        c.cards.updateMany(p.got.map { (w, d) ->
+            w.copy(wishlist = false, quantity = d.card.quantity, finish = d.card.finish, priceAtAdd = d.card.priceAtAdd ?: w.unitValue, addedAt = now)
+        })
         val moved = c.cards.moveDexCards(p.moves)
         // Dex decks become deck lists; reading again replaces the list.
         val existing = c.cards.getBinders()
@@ -294,7 +304,7 @@ private fun EnterStep(vm: DexImportViewModel, problem: String?) {
     )
     ToonButton(onClick = { vm.start(text) }, enabled = text.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Read collection") }
     Text(
-        "In Dex, set your profile and collection to public (Dashboard › Edit). Reading again later only adds cards you didn't import before.",
+        "In Dex, set your profile and collection to public (Dashboard › Edit). Reading again later syncs: only new cards come in, and wanted cards you've since got switch to owned.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -343,7 +353,7 @@ private fun ReadingStep(vm: DexImportViewModel, p: DexImportViewModel.Phase.Read
 private fun PreviewStep(p: DexImportViewModel.Phase.Preview, onImport: () -> Unit, onBack: () -> Unit) {
     ToonCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (p.copies == 0 && p.decks.isEmpty() && p.moves.isEmpty()) "Nothing new" else "${p.copies} cards found", style = MaterialTheme.typography.titleMedium)
+            Text(if (p.copies == 0 && p.decks.isEmpty() && p.moves.isEmpty()) "Nothing new" else "${p.copies} new or changed cards", style = MaterialTheme.typography.titleMedium)
             Text(
                 buildString {
                     append("${p.drafts.size} different · ${p.matched} found in the Pokémon database")
@@ -354,11 +364,13 @@ private fun PreviewStep(p: DexImportViewModel.Phase.Preview, onImport: () -> Uni
                     if (wanted > 0) append(" · $wanted cards your Dex folders list that you don't own yet come in as wanted (greyed out in their binder)")
                     p.decks.forEach { (n, list) -> append(" · deck \"$n\" with ${list.sumOf { it.count }} cards") }
                     if (p.moves.isNotEmpty()) append(" · ${p.moves.size} cards you imported before move into their folder's binder")
+                    if (p.got.isNotEmpty()) append(" · ${p.got.size} cards on your wishlist that you now own on Dex switch to owned (no second copy)")
+                    if (p.alreadyHave > 0) append(" · ${p.alreadyHave} wanted cards already here, left out")
                 },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ToonButton(onClick = onImport, enabled = p.drafts.isNotEmpty() || p.decks.isNotEmpty() || p.moves.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Import") }
+                ToonButton(onClick = onImport, enabled = p.drafts.isNotEmpty() || p.decks.isNotEmpty() || p.moves.isNotEmpty() || p.got.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Import") }
             }
             androidx.compose.material3.TextButton(onClick = onBack) { Text("Start over") }
         }

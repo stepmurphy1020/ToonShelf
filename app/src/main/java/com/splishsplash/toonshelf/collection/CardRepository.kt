@@ -163,6 +163,30 @@ class CardRepository(
         onChanged()
     }
 
+    /** Saves several changed cards at once (bulk move, trade, wishlist). */
+    suspend fun updateMany(cards: List<Card>) {
+        if (cards.isEmpty()) return
+        val now = System.currentTimeMillis()
+        dao.updateAll(cards.map { it.copy(updatedAt = now) })
+        onChanged()
+    }
+
+    /** Deletes several cards, with their price history and saved photos. */
+    suspend fun deleteMany(cards: List<Card>) {
+        if (cards.isEmpty()) return
+        db.withTransaction { cards.forEach { dao.delete(it); db.prices().forget(it.id) } }
+        cards.forEach { deleteLocal(it.imageUri) }
+        onChanged()
+    }
+
+    /** A smart folder for every card of one name (made once; asking again opens the same one). */
+    suspend fun smartFolderFor(game: CardGame, name: String): Long {
+        val rule = SmartRule(game = game, name = name)
+        dao.getBinders().firstOrNull { it.kind == BinderKind.SMART && SmartRule.decode(it.rule).let { r -> r.game == game && r.name.equals(name, ignoreCase = true) && !r.wishlist } }
+            ?.let { return it.id }
+        return addFolder(Binder(name = name, kind = BinderKind.SMART, rule = rule.encode(), color = (0..7).random()))
+    }
+
     suspend fun addBinder(name: String, color: Int): Long = addFolder(Binder(name = name, color = color))
 
     /** A new binder, smart folder or group, placed after the others. */

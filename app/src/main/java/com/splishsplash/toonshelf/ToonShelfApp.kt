@@ -38,6 +38,7 @@ class ToonShelfApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.autoBackup.scheduleDaily()
+        com.splishsplash.toonshelf.backup.WeeklyBackup.schedule(this)
         container.cards.schedulePrices()
         ReleaseWorker.schedule(this)
         container.appScope.launch { container.repository.repairMissingCovers() }

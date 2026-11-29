@@ -115,6 +115,7 @@ import com.splishsplash.toonshelf.collection.DeckCard
 import com.splishsplash.toonshelf.collection.PokedexFolder
 import androidx.compose.foundation.layout.size
 import com.splishsplash.toonshelf.collection.Pokedex
+import androidx.compose.runtime.LaunchedEffect
 
 /** Binder colours (soft, readable behind white text-free tiles). */
 val BinderColors = listOf(
@@ -215,6 +216,18 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     val myGames: StateFlow<Set<CardGame>> = if (ownerId == null) c.prefs.myGames else MutableStateFlow(emptySet())
     fun setMyGames(games: Set<CardGame>) = c.prefs.setMyGames(games)
 
+    /** Opens (making it the first time) a smart folder of every card with this name. */
+    fun smartFolderFor(game: CardGame, name: String, open: (Long) -> Unit) = viewModelScope.launch { open(c.cards.smartFolderFor(game, name)) }
+
+    /** Puts every spare copy up for trade, keeping one of each. Reports how many copies. */
+    fun tradeSpares(groups: List<com.splishsplash.toonshelf.collection.Spares.Group>, done: (Int) -> Unit) = viewModelScope.launch {
+        val n = groups.sumOf { it.extra }
+        val (changed, added) = com.splishsplash.toonshelf.collection.Spares.tradeExtras(groups)
+        c.cards.updateMany(changed)
+        added.forEach { c.cards.add(it) }
+        done(n)
+    }
+
     fun addFolder(b: Binder) = viewModelScope.launch { c.cards.addFolder(b) }
     fun updateDeck(deck: Binder, list: DeckList) = viewModelScope.launch { c.cards.updateBinder(deck.copy(rule = list.encode())) }
     /** One more copy of [card] in [deck]'s list. */
@@ -304,8 +317,18 @@ fun CardBadges(card: Card) {
 }
 
 @Composable
-fun CardRow(card: Card, onClick: () -> Unit, trailing: @Composable () -> Unit = {}) {
-    ToonCard(onClick = onClick) {
+fun CardRow(
+    card: Card, onClick: () -> Unit,
+    /** Picking cards: [sel] makes taps pick while selecting, and a long-press start it. */
+    sel: CardSelection? = null,
+    trailing: @Composable () -> Unit = {},
+) {
+    val picked = sel != null && card.id in sel
+    ToonCard(
+        onClick = if (sel == null) onClick else ({ sel.tap(card.id, onClick) }),
+        onLongClick = sel?.let { { it.toggle(card.id) } },
+        color = if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+    ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             CardImage(card, Modifier.width(52.dp), corner = 5)
             Spacer(Modifier.width(12.dp))
@@ -371,10 +394,20 @@ fun CollectionPane(
     val history by vm.valueHistory.collectAsStateWithLifecycle()
     val selectedGame = game?.let { CardGame.fromName(it) }
     val shownCards = st.cards.filter { selectedGame == null || it.game == selectedGame }
+    // Long-press a card in All cards, Trade or Wishlist to pick several and act on them at once.
+    val sel = if (st.readOnly) null else rememberSelection()
+    val pickable = when (CollectionView.entries[view]) {
+        CollectionView.CARDS -> shownCards.filter { !it.wishlist }
+        CollectionView.TRADE -> shownCards.filter { it.forTrade && !it.wishlist }
+        CollectionView.WISHLIST -> shownCards.filter { it.wishlist }
+        else -> emptyList()
+    }
+    LaunchedEffect(view, game) { sel?.clear() }
 
+    Box(modifier.fillMaxSize()) {
     LazyColumn(
-        modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (sel?.active == true) 140.dp else 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "header") { ValueHeader(st, vm, history, refreshing, onAddCard, onImport, onScan, onRefresh = {
@@ -525,7 +558,7 @@ fun CollectionPane(
                     },
                     CardSort.entries[sort],
                 )
-                items(list, key = { it.id }) { c -> CardRow(c, onClick = { onOpenCard(c.id) }) }
+                items(list, key = { it.id }) { c -> CardRow(c, onClick = { onOpenCard(c.id) }, sel = sel) }
             }
             CollectionView.SETS -> {
                 val sets = st.sets.filter { selectedGame == null || it.game == selectedGame }
@@ -601,7 +634,33 @@ fun CollectionPane(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                items(trade, key = { "t" + it.id }) { c -> CardRow(c, onClick = { onOpenCard(c.id) }) }
+                // Spares: cards you have more than one of, offered for trade (one copy of each is kept).
+                val spares = com.splishsplash.toonshelf.collection.Spares.find(shownCards)
+                val extra = spares.sumOf { it.extra }
+                if (!st.readOnly && extra > 0) item(key = "spares") {
+                    var open by rememberSaveable { mutableStateOf(false) }
+                    ToonCard {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Spares: $extra extra ${if (extra == 1) "copy" else "copies"} of ${spares.count { it.extra > 0 }} cards", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Cards you have two or more of (same printing and finish) that aren't up for trade yet. One copy of each stays in your collection.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ToonButton(onClick = {
+                                    vm.tradeSpares(spares) { n -> Toast.makeText(context, "$n spare ${if (n == 1) "copy is" else "copies are"} up for trade", Toast.LENGTH_SHORT).show() }
+                                }, small = true) { Text("Put the extras up for trade") }
+                                ToonButton(onClick = { open = !open }, small = true, kind = ButtonKind.OUTLINED) { Text(if (open) "Hide" else "See them") }
+                            }
+                            if (open) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(spares.filter { it.extra > 0 }, key = { "sp" + it.card.id }) { g ->
+                                    CardThumb(g.card, caption = "×${g.total} · ${g.extra} spare") { onOpenCard(g.card.id) }
+                                }
+                            }
+                        }
+                    }
+                }
+                items(trade, key = { "t" + it.id }) { c -> CardRow(c, onClick = { onOpenCard(c.id) }, sel = sel) }
             }
             CollectionView.WISHLIST -> {
                 val wish = sortCards(shownCards.filter { it.wishlist }, CardSort.VALUE)
@@ -609,12 +668,14 @@ fun CollectionPane(
                     Text("Nothing on the wishlist. When adding a card, switch on \"On my wishlist\".", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 items(wish, key = { it.id }) { c ->
-                    CardRow(c, onClick = { onOpenCard(c.id) }) {
-                        if (!st.readOnly) TextButton(onClick = { vm.gotIt(c) }) { Text("Got it") }
+                    CardRow(c, onClick = { onOpenCard(c.id) }, sel = sel) {
+                        if (!st.readOnly && sel?.active != true) TextButton(onClick = { vm.gotIt(c) }) { Text("Got it") }
                     }
                 }
             }
         }
+    }
+    if (sel != null) BulkBar(sel, st.cards, pickable, Modifier.align(Alignment.BottomCenter))
     }
 
     if (newBinder) FolderDialog(null, st.binders, onDismiss = { newBinder = false }) { b -> vm.addFolder(b); newBinder = false }

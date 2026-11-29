@@ -90,6 +90,7 @@ import com.splishsplash.toonshelf.ui.theme.RowFill
 import com.splishsplash.toonshelf.ui.theme.TabularNums
 import com.splishsplash.toonshelf.ui.theme.ToonTheme
 import java.io.File
+import androidx.compose.foundation.combinedClickable
 
 // ---------------------------------------------------------------------------------- depth
 
@@ -316,11 +317,17 @@ fun ToonCard(
     onClick: (() -> Unit)? = null,
     color: Color = MaterialTheme.colorScheme.surface,
     shape: Shape = RoundedCornerShape(LocalToonStyle.current.cardRadius),
+    /** With a long-press too (for picking cards), the tap and long-press both go through this. */
+    onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val s = LocalToonStyle.current
     val m = modifier.hardShadow(shape, s.hardShadow, s.shadowColor)
-    if (onClick != null) Surface(onClick = onClick, modifier = m, shape = shape, color = color, border = s.outline, shadowElevation = s.cardElevation) {
+    if (onClick != null && onLongClick != null) Surface(
+        modifier = m.clip(shape).combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = shape, color = color, border = s.outline, shadowElevation = s.cardElevation,
+    ) { Column(content = content) }
+    else if (onClick != null) Surface(onClick = onClick, modifier = m, shape = shape, color = color, border = s.outline, shadowElevation = s.cardElevation) {
         Column(content = content)
     } else Surface(modifier = m, shape = shape, color = color, border = s.outline, shadowElevation = s.cardElevation) {
         Column(content = content)

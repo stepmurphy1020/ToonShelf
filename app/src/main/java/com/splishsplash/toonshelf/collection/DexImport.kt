@@ -45,6 +45,36 @@ object DexImport {
      */
     fun placeholderId(c: Card): String? = fromDexNote.find(c.notes)?.groupValues?.get(1)?.takeIf { it == c.name }
 
+    /** A card's Dex id: its database id, or the one in its "From Dex (id)" note. */
+    fun dexIdOf(c: Card): String? = c.sourceId ?: fromDexNote.find(c.notes)?.groupValues?.get(1)
+
+    /**
+     * Reading a profile again: [add] are new cards; [got] are cards on your wishlist here that you
+     * now own on Dex (the wanted card becomes owned instead of a second copy); [alreadyHave] counts
+     * wanted cards left out because they're already here.
+     */
+    data class Sync(val add: List<CardDraft>, val got: List<Pair<Card, CardDraft>>, val alreadyHave: Int)
+
+    fun sync(drafts: List<CardDraft>, existing: List<Card>): Sync {
+        val wish = existing.filter { it.wishlist }.groupBy { dexIdOf(it) }
+        val owned = existing.filter { !it.wishlist }.mapNotNull { dexIdOf(it) }.toSet()
+        val used = HashSet<Long>()
+        val add = ArrayList<CardDraft>()
+        val got = ArrayList<Pair<Card, CardDraft>>()
+        var already = 0
+        for (d in drafts) {
+            val id = dexIdOf(d.card)
+            if (id == null) { add += d; continue }
+            if (d.card.wishlist) {
+                if (id in owned || wish[id].orEmpty().isNotEmpty()) already += d.card.quantity else add += d
+            } else {
+                val w = wish[id].orEmpty().firstOrNull { it.id !in used }
+                if (w != null) { got += w to d; used += w.id } else add += d
+            }
+        }
+        return Sync(add, got, already)
+    }
+
     /** Variant badge file name ("firstEdition", "reverseHolo"…) to a finish; no badge = the card's normal print. */
     fun finishOf(variant: String?): CardFinish = when (variant?.lowercase()?.filter(Char::isLetterOrDigit)) {
         null, "", "normal", "unlimited" -> CardFinish.NORMAL
