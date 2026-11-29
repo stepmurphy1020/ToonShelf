@@ -950,6 +950,7 @@ private fun SmartRuleFields(
         rule.name, { onRule(rule.copy(name = it)) }, label = { Text("Name or player has") }, singleLine = true,
         supportingText = { Text("Part of a name works (\"scrag\"). Several? Split them with commas: Scraggy, Scrafty") },
     )
+    SmartNameHelp(rule.game, rule.name) { onRule(rule.copy(name = it)) }
     OutlinedTextField(rule.set, { onRule(rule.copy(set = it)) }, label = { Text("Set name or code has") }, singleLine = true)
     OutlinedTextField(rule.rarity, { onRule(rule.copy(rarity = it)) }, label = { Text("Rarity has") }, singleLine = true)
     OutlinedTextField(rule.language, { onRule(rule.copy(language = it)) }, label = { Text("Language") }, singleLine = true, placeholder = { Text("e.g. Japanese") })

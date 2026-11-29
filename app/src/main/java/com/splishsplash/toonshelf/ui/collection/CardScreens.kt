@@ -957,6 +957,8 @@ private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEd
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { vm.runSearch(q) }),
                     )
+                    val names = rememberKnownNames(f.game)
+                    if (q != search.query) NameSuggestions(f.game, q, names, onPick = { n -> q = n; vm.runSearch(n) })
                     TextButton(onClick = vm::handEntry) { Text("Can't find it? Add by hand") }
                 } else {
                     Text("${f.game.label} cards have no free public database, so they're added by hand with your own photo.", color = MaterialTheme.colorScheme.onSurfaceVariant)

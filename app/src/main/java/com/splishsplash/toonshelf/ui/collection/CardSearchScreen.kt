@@ -65,6 +65,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
+import kotlinx.coroutines.flow.map
+import com.splishsplash.toonshelf.collection.toCard
 
 /** Card search: your own collection, or the card databases for the games you collect. */
 class CardSearchViewModel(private val c: AppContainer) : ViewModel() {
@@ -91,6 +93,30 @@ class CardSearchViewModel(private val c: AppContainer) : ViewModel() {
     fun add(r: CardResult) = c.cards.offerScan(PendingScan.Pick(r))
 
     fun want(r: CardResult, done: () -> Unit) = viewModelScope.launch { c.cards.addFromResult(r, wishlist = true); done() }
+
+    val binders: StateFlow<List<com.splishsplash.toonshelf.data.Binder>> = c.cards.binders
+        .map { all -> all.filter { it.kind == com.splishsplash.toonshelf.data.BinderKind.BINDER } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private suspend fun binderFor(id: Long?, newName: String?): Pair<Long, String>? = when {
+        id != null -> binders.value.firstOrNull { it.id == id }?.let { it.id to it.name }
+        !newName.isNullOrBlank() -> c.cards.addFolder(com.splishsplash.toonshelf.data.Binder(name = newName, color = (0..7).random())) to newName
+        else -> null
+    }
+
+    /** A database card into a binder (new or existing), owned or wanted. */
+    fun putInFolder(r: CardResult, id: Long?, newName: String?, wanted: Boolean, done: (String) -> Unit) = viewModelScope.launch {
+        val (bid, name) = binderFor(id, newName) ?: return@launch
+        c.cards.add(r.toCard(r.finishes.first()).copy(binderId = bid, wishlist = wanted))
+        done(name)
+    }
+
+    /** One of your cards into a binder (new or existing). */
+    fun moveToFolder(card: Card, id: Long?, newName: String?, done: (String) -> Unit) = viewModelScope.launch {
+        val (bid, name) = binderFor(id, newName) ?: return@launch
+        c.cards.update(card.copy(binderId = bid))
+        done(name)
+    }
 }
 
 @Composable
@@ -102,6 +128,11 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
     var query by rememberSaveable { mutableStateOf("") }
     var game by rememberSaveable { mutableStateOf(vm.games.firstOrNull()?.name ?: CardGame.POKEMON.name) }
     val focus = remember { FocusRequester() }
+    val binders by vm.binders.collectAsStateWithLifecycle()
+    var folderFor by remember { mutableStateOf<CardResult?>(null) }
+    var moving by remember { mutableStateOf<Card?>(null) }
+    val ownNames = remember(cards) { com.splishsplash.toonshelf.collection.CardNames.ownNames(cards, null).toList() }
+    val gameNames = rememberKnownNames(CardGame.fromName(game))
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val g = CardGame.fromName(game)
 
@@ -121,6 +152,11 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { if (online1) vm.search(g, query) }),
             )
+            // Autocomplete: your own cards' names, or every card name for the game you're searching.
+            if (!online1 || query != online.query) NameSuggestions(
+                if (online1) g else null, query, if (online1) gameNames else ownNames,
+                onPick = { n -> query = n; if (online1) vm.search(g, n) },
+            )
             if (!online1) {
                 val q = query.trim().lowercase()
                 val found = if (q.isEmpty()) emptyList() else sortCards(
@@ -133,7 +169,13 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
                     ToonButton(onClick = { online1 = true; vm.search(g, query) }, kind = ButtonKind.OUTLINED, small = true) { Text("Find \"$query\" in the card databases") }
                 }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(found, key = { it.id }) { c -> CardRow(c, onClick = { onOpenCard(c.id) }) }
+                    items(found, key = { it.id }) { c ->
+                        CardRow(c, onClick = { onOpenCard(c.id) }) {
+                            if (!c.wishlist) androidx.compose.material3.IconButton(onClick = { moving = c }) {
+                                Icon(com.splishsplash.toonshelf.ui.components.ShelfIcons.Binder, "Put in a binder")
+                            }
+                        }
+                    }
                 }
             } else {
                 if (online.loading) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -165,10 +207,25 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
                                     kind = ButtonKind.OUTLINED, small = true, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp),
                                 ) { Text("Want") }
                             }
+                            androidx.compose.material3.TextButton(onClick = { folderFor = r }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+                                Text("+ Folder", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+    folderFor?.let { r ->
+        FolderPickerDialog("Put ${r.name} in a binder", binders, askHave = true, onDismiss = { folderFor = null }) { id, name, wanted ->
+            folderFor = null
+            vm.putInFolder(r, id, name, wanted) { b -> Toast.makeText(context, "${r.name} is in $b" + if (wanted) " (wanted)" else "", Toast.LENGTH_SHORT).show() }
+        }
+    }
+    moving?.let { card ->
+        FolderPickerDialog("Move ${card.name} to a binder", binders, askHave = false, onDismiss = { moving = null }) { id, name, _ ->
+            moving = null
+            vm.moveToFolder(card, id, name) { b -> Toast.makeText(context, "${card.name} moved to $b", Toast.LENGTH_SHORT).show() }
         }
     }
 }
