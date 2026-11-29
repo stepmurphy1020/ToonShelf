@@ -265,7 +265,7 @@ fun LibraryScreen(
                 items = listOf(
                     BottomItem("Read", ShelfIcons.Read, ShelfIcons.ReadSelected, badge = state.newCounts[Section.READ] ?: 0),
                     BottomItem("Watch", ShelfIcons.Watch, ShelfIcons.WatchSelected, badge = state.newCounts[Section.WATCH] ?: 0),
-                    BottomItem("Collection", ShelfIcons.Collection, ShelfIcons.CollectionSelected),
+                    BottomItem("Collect", ShelfIcons.Collection, ShelfIcons.CollectionSelected),
                     BottomItem("Friends", ShelfIcons.Friends, ShelfIcons.FriendsSelected),
                     BottomItem(
                         "Profile", ShelfIcons.Profile, ShelfIcons.ProfileSelected,

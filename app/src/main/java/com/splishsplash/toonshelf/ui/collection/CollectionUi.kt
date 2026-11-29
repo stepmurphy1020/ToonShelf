@@ -735,7 +735,7 @@ fun CollectionValueCard(vm: CollectionViewModel) {
 @Composable
 private fun ValueHeader(st: CollectionState, vm: CollectionViewModel, history: List<ValuePoint>, refreshing: Boolean, onRefresh: () -> Unit) {
     val s = st.summary
-    ToonCard {
+    ToonCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (st.readOnly) "${st.ownerName ?: "Their"} collection" else "Collection value", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(formatMoney(s.value), style = MaterialTheme.typography.headlineMedium.merge(TabularNums))

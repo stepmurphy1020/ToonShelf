@@ -131,7 +131,7 @@ fun StatsScreen(vm: StatsViewModel, onBack: () -> Unit, onOpenEntry: (Long) -> U
                 Text("Reviews · ${reviews.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
             }
             items(reviews, key = { it.id }) { c ->
-                ToonCard(onClick = { onOpenEntry(c.id) }) {
+                ToonCard(Modifier.fillMaxWidth(), onClick = { onOpenEntry(c.id) }) {
                     Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(c.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -180,7 +180,7 @@ internal fun HeadlineTiles(st: SectionStats) {
 internal fun StatusCard(st: SectionStats) {
     val colors = LocalStatusColors.current
     val style = LocalToonStyle.current
-    ToonCard {
+    ToonCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Status", style = MaterialTheme.typography.titleSmall)
             val parts = ReadStatus.entries.map { it to (st.byStatus[it] ?: 0) }.filter { it.second > 0 }
@@ -227,7 +227,7 @@ internal fun TotalsCard(st: SectionStats) {
         add("Dropped" to st.dropped.toString())
         add("Reviews written" to st.reviews.toString())
     }
-    ToonCard {
+    ToonCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Totals", style = MaterialTheme.typography.titleSmall)
             rows.forEach { (label, value) ->
@@ -253,7 +253,7 @@ internal fun TotalsCard(st: SectionStats) {
 @Composable
 internal fun ScoreCard(st: SectionStats) {
     val max = (st.scoreDistribution.values.maxOrNull() ?: 0).coerceAtLeast(1)
-    ToonCard {
+    ToonCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Scores", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
@@ -282,7 +282,7 @@ internal fun ScoreCard(st: SectionStats) {
 
 @Composable
 internal fun GenresCard(st: SectionStats) {
-    ToonCard {
+    ToonCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Top genres", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

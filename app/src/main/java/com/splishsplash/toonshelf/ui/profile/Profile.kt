@@ -199,7 +199,7 @@ fun ProfilePane(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "me") {
-            ToonCard {
+            ToonCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.clip(CircleShape).clickable { viewingAvatar = true }) { ProfileAvatar(shownName, avatar, 72.dp) }
                     Spacer(Modifier.width(14.dp))
@@ -277,7 +277,7 @@ fun ProfilePane(
 @Composable
 private fun GamesCard(vm: ProfileViewModel) {
     val mine by vm.myGames.collectAsStateWithLifecycle()
-    ToonCard {
+    ToonCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Games I collect", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
