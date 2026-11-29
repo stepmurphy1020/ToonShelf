@@ -181,11 +181,17 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
         }
     }
 
-    run {
+    val tips by vm.c.prefs.settingsTips.collectAsStateWithLifecycle()
+    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsTips provides tips) {
         Column(
             Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            ToonCard {
+                SettingRow("Show tips", "The explanations under each setting", tip = false) {
+                    Switch(checked = tips, onCheckedChange = vm.c.prefs::setSettingsTips)
+                }
+            }
             // Appearance
             Text("Appearance", style = MaterialTheme.typography.titleMedium)
             // Three to a row, so each preview stays big enough to judge.
@@ -202,7 +208,7 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
                             "Match phone light / dark", style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (choice.matchSwitchEnabled) 1f else 0.45f),
                         )
-                        Text(
+                        Tip(
                             if (choice.matchSwitchEnabled) "Pastel follows your phone's dark mode" else "${choice.picked.label} has one look",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -222,7 +228,7 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Mark completed automatically", style = MaterialTheme.typography.bodyLarge)
-                        Text(
+                        Tip(
                             if (autoComplete) "Reaching the last chapter or episode marks it Completed"
                             else "Off: you'll be asked when you reach the last chapter or episode",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -267,7 +273,7 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
                 Divider()
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("MyAnimeList account", style = MaterialTheme.typography.bodyLarge)
-                    Text(
+                    Tip(
                         "Pulls your public MyAnimeList list by username into the import preview, so you can switch over. " +
                             "Needs your Client ID (Online sources below) and your list set to public on MAL.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -297,7 +303,7 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
             // Online sources
             Spacer(Modifier.height(4.dp))
             Text("Online sources", style = MaterialTheme.typography.titleMedium)
-            Text(
+            Tip(
                 "Used for covers and alternate titles, tried in this order for each kind. Only the title is sent; nothing about your list leaves the phone.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -312,7 +318,7 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(src.label, style = MaterialTheme.typography.bodyLarge)
-                            Text(
+                            Tip(
                                 sourceNote(src, needsKey), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -346,25 +352,7 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
             // Collection
             Spacer(Modifier.height(4.dp))
             Text("Collection", style = MaterialTheme.typography.titleMedium)
-            val myGames by vm.c.prefs.myGames.collectAsStateWithLifecycle()
-            ToonCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Games I collect", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Add card, the scanner, Expansions and the Collection tab's sections show only these. Pick none to see every game.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        com.splishsplash.toonshelf.data.CardGame.entries.forEach { g ->
-                            com.splishsplash.toonshelf.ui.components.ToonChip(
-                                selected = g in myGames,
-                                onClick = { vm.c.prefs.setMyGames(if (g in myGames) myGames - g else myGames + g) },
-                                label = g.label,
-                            )
-                        }
-                    }
-                }
-            }
+            // Games I collect lives on the Profile tab.
             val psaToken by vm.c.prefs.psaToken.collectAsStateWithLifecycle()
             KeyField(
                 saved = psaToken, label = "PSA API token",
@@ -377,7 +365,7 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
             // Backup
             Spacer(Modifier.height(4.dp))
             Text("Backup", style = MaterialTheme.typography.titleMedium)
-            Text(
+            Tip(
                 "Keep a copy off this phone so a wipe or a broken phone can't take your shelf. ToonShelf rewrites each place " +
                     "daily and a minute after you change something. Restore on a new phone with Your lists › Import a list.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -438,6 +426,7 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
                 Divider()
                 SettingRow(
                     title = "Back up now",
+                    tip = false,
                     subtitle = "Last backup: " + if (state.lastBackup == 0L) "never" else DateUtils.getRelativeDateTimeString(
                         context, state.lastBackup, DateUtils.MINUTE_IN_MILLIS, DateUtils.WEEK_IN_MILLIS, 0,
                     ),
@@ -498,12 +487,26 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
     }
 }
 
+/** False when you've switched off the explanations under each setting. */
+val LocalSettingsTips = androidx.compose.runtime.staticCompositionLocalOf { true }
+
+/** An explanation under a setting: hidden when Show tips is off. */
 @Composable
-private fun SettingRow(title: String, subtitle: String, action: @Composable () -> Unit) {
+private fun Tip(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall,
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    if (LocalSettingsTips.current) Text(text, modifier, style = style, color = color)
+}
+
+@Composable
+private fun SettingRow(title: String, subtitle: String, tip: Boolean = true, action: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!tip || LocalSettingsTips.current) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(8.dp))
         action()
@@ -624,7 +627,7 @@ private fun NotificationSettings(vm: SettingsViewModel) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("New chapter and episode alerts", style = MaterialTheme.typography.bodyLarge)
-                    Text(
+                    Tip(
                         "Once a day, checks what you're reading (MangaDex, MangaUpdates) and watching (TVmaze) and tells you what's new. " +
                             "Titles with something new get a \"New\" tag either way. Anime isn't covered.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -642,7 +645,7 @@ private fun NotificationSettings(vm: SettingsViewModel) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Card price alerts", style = MaterialTheme.typography.bodyLarge)
-                    Text(
+                    Tip(
                         "Notifies you when a card's price crosses the alert you set on it (open a card › Price alert).",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -665,7 +668,7 @@ private fun MangaDexImport(vm: SettingsViewModel) {
     var withChapters by remember { mutableStateOf(true) }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("MangaDex library", style = MaterialTheme.typography.bodyLarge)
-        Text(
+        Tip(
             "Brings in everything you follow or have a reading status for on MangaDex, with your ratings. You need a free personal " +
                 "API client: on mangadex.org go to Settings › API Clients, create one, and once it's approved copy its Client ID and " +
                 "Secret here. Your password is only sent to MangaDex to sign in and is never saved.",
@@ -685,7 +688,7 @@ private fun MangaDexImport(vm: SettingsViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Include the last chapter you read", style = MaterialTheme.typography.bodyMedium)
-                Text("Slower: one lookup per title you've read chapters of.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Tip("Slower: one lookup per title you've read chapters of.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = withChapters, onCheckedChange = { withChapters = it })
         }
@@ -721,7 +724,7 @@ private fun KeyField(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         trailingIcon = { if (text != saved.orEmpty()) TextButton(onClick = { onSave(text) }) { Text("Save") } },
     )
-    Text(
+    Tip(
         help,
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
@@ -736,7 +739,7 @@ private fun BackupTargetRow(title: String, hint: String, t: TargetState, pickLab
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(
+                if (t.uri != null || LocalSettingsTips.current) Text(
                     when {
                         t.uri == null -> hint
                         t.permissionLost -> "Lost access to ${t.name ?: "it"}. Pick it again."

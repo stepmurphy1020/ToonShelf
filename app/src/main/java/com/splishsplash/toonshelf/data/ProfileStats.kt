@@ -7,8 +7,12 @@ object TypicalLength {
     const val ANIME_EPISODE = 24
     const val SHOW_EPISODE = 45
     const val MOVIE = 110
-    /** Rough minutes to read one webtoon/manga chapter. */
+    /** Rough minutes to read one manga (or untyped) chapter. */
     const val CHAPTER = 4
+    /** Manhwa chapters run longer: about five and a half minutes. */
+    const val MANHWA_CHAPTER = 5.5
+
+    fun chapterMinutes(type: ComicType?): Double = if (type == ComicType.MANHWA) MANHWA_CHAPTER else CHAPTER.toDouble()
 }
 
 /** MAL-style numbers for one tab (Read or Watch) of a profile — yours or a friend's. */
@@ -72,7 +76,7 @@ fun profileStats(comics: List<Comic>): ProfileStats {
                 MediaKind.COMIC -> {
                     val ch = c.unitsDone()
                     units += ch
-                    minutes += Math.round(ch * TypicalLength.CHAPTER)
+                    minutes += Math.round(ch * TypicalLength.chapterMinutes(c.type))
                 }
             }
         }

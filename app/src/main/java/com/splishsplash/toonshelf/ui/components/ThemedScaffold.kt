@@ -75,10 +75,11 @@ fun ThemedScaffold(
             ) { pad ->
                 // The screen: a light panel in a dark bezel with a cream rim.
                 Box(
-                    Modifier.fillMaxSize().padding(pad).padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 8.dp)
-                        .border(3.dp, ScannerPalette.Cream, RoundedCornerShape(22.dp)).padding(3.dp)
-                        .border(5.dp, ScannerPalette.Bezel, RoundedCornerShape(19.dp)).padding(5.dp)
-                        .clip(RoundedCornerShape(14.dp)).background(screen.background),
+                    // Kept slim: a hairline cream rim and a thin dark bezel, so the screen gets the room.
+                    Modifier.fillMaxSize().padding(pad).padding(start = 4.dp, end = 4.dp, top = 0.dp, bottom = 4.dp)
+                        .border(1.5.dp, ScannerPalette.Cream, RoundedCornerShape(16.dp)).padding(1.5.dp)
+                        .border(2.dp, ScannerPalette.Bezel, RoundedCornerShape(14.5.dp)).padding(2.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(screen.background),
                 ) {
                     MaterialTheme(colorScheme = screen) {
                         CompositionLocalProvider(LocalContentColor provides screen.onBackground) { content(PaddingValues(0.dp)) }

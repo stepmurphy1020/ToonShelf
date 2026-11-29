@@ -60,12 +60,12 @@ fun decodeAvatarPhoto(b64: String): ImageBitmap? = runCatching {
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 }.getOrNull()
 
-/** A picked photo → a centred square, 192 px, JPEG, base64: small enough to ride along in the shelf file. */
+/** A picked photo → a centred square, 320 px, JPEG, base64: small enough to ride along in the shelf file. */
 fun encodeAvatarPhoto(bytes: ByteArray): String? = runCatching {
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     var sample = 1
-    while (minOf(opts.outWidth, opts.outHeight) / (sample * 2) >= 192) sample *= 2
+    while (minOf(opts.outWidth, opts.outHeight) / (sample * 2) >= 320) sample *= 2
     val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
     // Phone photos are often stored sideways with a note saying which way is up.
     val turn = runCatching {
@@ -79,7 +79,7 @@ fun encodeAvatarPhoto(bytes: ByteArray): String? = runCatching {
     val full = if (turn == 0f) raw else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, android.graphics.Matrix().apply { postRotate(turn) }, true)
     val side = minOf(full.width, full.height)
     val square = Bitmap.createBitmap(full, (full.width - side) / 2, (full.height - side) / 2, side, side)
-    val small = Bitmap.createScaledBitmap(square, 192, 192, true)
+    val small = Bitmap.createScaledBitmap(square, 320, 320, true)
     val out = ByteArrayOutputStream()
     small.compress(Bitmap.CompressFormat.JPEG, 82, out)
     Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)

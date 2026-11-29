@@ -205,7 +205,6 @@ fun ToonShelfNav() {
                 onPokedex = { nav.navigate("pokedex") },
                 profileVm = containerViewModel { com.splishsplash.toonshelf.ui.profile.ProfileViewModel(it) },
                 statsVm = containerViewModel("stats-me") { StatsViewModel(it, null) },
-                settingsVm = containerViewModel { SettingsViewModel(it) },
             )
         }
         composable("friend/{owner}", arguments = listOf(navArgument("owner") { type = NavType.StringType })) { entry ->

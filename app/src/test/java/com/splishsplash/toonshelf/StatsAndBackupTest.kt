@@ -64,6 +64,13 @@ class StatsAndBackupTest {
         assertEquals(1, r.reviews)
     }
 
+    @Test fun manhwaChaptersCountFiveAndAHalfMinutes() {
+        val m = Comic(id = 50, title = "Webtoon", kind = MediaKind.COMIC, type = com.splishsplash.toonshelf.data.ComicType.MANHWA, chapter = 10.0)
+        assertEquals(55L, profileStats(listOf(m)).read.minutes)
+        val j = m.copy(type = com.splishsplash.toonshelf.data.ComicType.MANGA)
+        assertEquals(40L, profileStats(listOf(j)).read.minutes)
+    }
+
     @Test fun emptyProfile() {
         val s = profileStats(emptyList())
         assertNull(s.watch.meanScore)

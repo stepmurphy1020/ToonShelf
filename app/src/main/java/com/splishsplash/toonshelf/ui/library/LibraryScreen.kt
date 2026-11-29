@@ -2,6 +2,9 @@
 
 package com.splishsplash.toonshelf.ui.library
 
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.ui.draw.shadow
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -147,13 +150,14 @@ fun LibraryScreen(
     onAddCardByHand: () -> Unit = {},
     profileVm: com.splishsplash.toonshelf.ui.profile.ProfileViewModel? = null,
     statsVm: com.splishsplash.toonshelf.ui.stats.StatsViewModel? = null,
-    settingsVm: com.splishsplash.toonshelf.ui.settings.SettingsViewModel? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val friends by friendsVm.friends.collectAsStateWithLifecycle()
     // 0 = Read/Watch (by section), 1 = Collection, 2 = Friends, 3 = Profile.
     var extraTab by rememberSaveable { mutableStateOf(0) }
     val profileTab = extraTab == 3
+    var profileEditing by rememberSaveable { mutableStateOf(false) }
+    var profileTools by remember { mutableStateOf(false) }
     val friendsTab = extraTab == 2
     val collectionTab = extraTab == 1
     val collection by collectionVm.state.collectAsStateWithLifecycle()
@@ -222,6 +226,14 @@ fun LibraryScreen(
                         }
                     },
                     actions = {
+                        // Profile: edit the layout, tools, settings, in that order.
+                        if (profileTab) {
+                            IconButton(onClick = { profileEditing = !profileEditing }) {
+                                Icon(if (profileEditing) Icons.Default.Check else Icons.Default.Edit, if (profileEditing) "Done arranging" else "Arrange the boxes")
+                            }
+                            IconButton(onClick = { profileTools = true }) { Icon(Icons.Default.Build, "Tools") }
+                            IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
+                        }
                         if (!searchOpen && extraTab == 0) IconButton(onClick = { searchOpen = true }) { Icon(Icons.Default.Search, "Search") }
                         // Collection: search your cards or the card databases, on its own screen.
                         if (collectionTab) IconButton(onClick = onSearchCards) { Icon(Icons.Default.Search, "Search cards") }
@@ -255,7 +267,19 @@ fun LibraryScreen(
                     BottomItem("Watch", ShelfIcons.Watch, ShelfIcons.WatchSelected, badge = state.newCounts[Section.WATCH] ?: 0),
                     BottomItem("Collection", ShelfIcons.Collection, ShelfIcons.CollectionSelected),
                     BottomItem("Friends", ShelfIcons.Friends, ShelfIcons.FriendsSelected),
-                    BottomItem("Profile", ShelfIcons.Profile, ShelfIcons.ProfileSelected),
+                    BottomItem(
+                        "Profile", ShelfIcons.Profile, ShelfIcons.ProfileSelected,
+                        picture = profileVm?.let { pvm ->
+                            {
+                                tint ->
+                                val pic by pvm.avatar.collectAsStateWithLifecycle()
+                                com.splishsplash.toonshelf.ui.components.ProfileAvatar(
+                                    pvm.name.ifBlank { "You" }, pic, 26.dp,
+                                    Modifier.border(1.5.dp, tint, androidx.compose.foundation.shape.CircleShape),
+                                )
+                            }
+                        },
+                    ),
                 ),
                 selected = when (extraTab) { 1 -> 2; 2 -> 3; 3 -> 4; else -> section.ordinal },
                 onSelect = { i ->
@@ -274,9 +298,11 @@ fun LibraryScreen(
             FriendsPane(friendsVm, onOpenFriend, Modifier.padding(pad))
             return@Scaffold
         }
-        if (profileTab && profileVm != null && statsVm != null && settingsVm != null) {
+        if (profileTab && profileVm != null && statsVm != null) {
             com.splishsplash.toonshelf.ui.profile.ProfilePane(
-                profileVm, statsVm, settingsVm, collectionVm, vm,
+                profileVm, statsVm, collectionVm, vm,
+                editing = profileEditing, onDoneEditing = { profileEditing = false },
+                toolsOpen = profileTools, onToolsClosed = { profileTools = false },
                 onFillMissing = ::fillMissing, onDuplicates = onDuplicates, onImport = onImport, onAllStats = onStats,
                 modifier = Modifier.padding(pad),
             )

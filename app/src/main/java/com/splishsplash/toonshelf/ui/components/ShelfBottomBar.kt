@@ -42,7 +42,11 @@ import com.splishsplash.toonshelf.ui.theme.ScannerPalette
 import com.splishsplash.toonshelf.ui.theme.ToonTheme
 
 /** One destination in the bottom bar. [badge] shows a small count (e.g. titles with something new). */
-data class BottomItem(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val badge: Int = 0)
+data class BottomItem(
+    val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val badge: Int = 0,
+    /** Drawn in place of the icon (the Profile tab shows your picture); gets the tint to ring itself with. */
+    val picture: (@Composable (tint: Color) -> Unit)? = null,
+)
 
 /**
  * The main navigation along the bottom: an icon in a pill that fills in when selected, with its
@@ -89,7 +93,8 @@ fun ShelfBottomBar(items: List<BottomItem>, selected: Int, onSelect: (Int) -> Un
                             contentAlignment = Alignment.Center,
                         ) {
                             BadgedBox(badge = { if (item.badge > 0) Badge(containerColor = cs.secondary) { Text(if (item.badge > 99) "99+" else item.badge.toString()) } }) {
-                                Icon(if (on) item.selectedIcon else item.icon, contentDescription = null, tint = tint)
+                                if (item.picture != null) item.picture.invoke(tint)
+                                else Icon(if (on) item.selectedIcon else item.icon, contentDescription = null, tint = tint)
                             }
                         }
                         Text(

@@ -1,5 +1,24 @@
 package com.splishsplash.toonshelf.ui.profile
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.splishsplash.toonshelf.data.CardGame
+import com.splishsplash.toonshelf.ui.components.ToonChip
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -75,8 +94,6 @@ import com.splishsplash.toonshelf.ui.components.ToonButton
 import com.splishsplash.toonshelf.ui.components.ToonCard
 import com.splishsplash.toonshelf.ui.components.encodeAvatarPhoto
 import com.splishsplash.toonshelf.ui.library.LibraryViewModel
-import com.splishsplash.toonshelf.ui.settings.SettingsContent
-import com.splishsplash.toonshelf.ui.settings.SettingsViewModel
 import com.splishsplash.toonshelf.ui.stats.GenresCard
 import com.splishsplash.toonshelf.ui.stats.HeadlineTiles
 import com.splishsplash.toonshelf.ui.stats.ScoreCard
@@ -106,19 +123,60 @@ class ProfileViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     suspend fun pokedex(): List<DexEntry> = runCatching { c.cards.pokedex() }.getOrDefault(emptyList())
+
+    private val _order = MutableStateFlow(ProfileBox.ordered(c.prefs.profileOrder))
+    val order: StateFlow<List<ProfileBox>> = _order.asStateFlow()
+    fun setOrder(list: List<ProfileBox>) {
+        _order.value = list
+        c.prefs.profileOrder = list.map { it.key }
+    }
+    fun move(index: Int, by: Int) {
+        val list = _order.value.toMutableList()
+        val to = index + by
+        if (index !in list.indices || to !in list.indices) return
+        list.add(to, list.removeAt(index))
+        setOrder(list)
+    }
+
+    val myGames: StateFlow<Set<CardGame>> = c.prefs.myGames
+    fun setMyGames(games: Set<CardGame>) = c.prefs.setMyGames(games)
+}
+
+/** The Profile tab's movable boxes, in their standard order. Your card always stays on top. */
+enum class ProfileBox(val key: String, val label: String) {
+    STATS("stats", "Stats"),
+    STATUS("status", "Status"),
+    TOTALS("totals", "Totals"),
+    SCORE("score", "Scores"),
+    GENRES("genres", "Genres"),
+    REVIEWS("reviews", "Reviews"),
+    GAMES("games", "Games I collect"),
+    VALUE("value", "Collection value");
+
+    companion object {
+        /** Your saved order, with any box it doesn't mention (new ones) added at the end. */
+        fun ordered(keys: List<String>): List<ProfileBox> {
+            val saved = keys.mapNotNull { k -> entries.firstOrNull { it.key == k } }.distinct()
+            return saved + entries.filter { it !in saved }
+        }
+    }
 }
 
 /**
- * The Profile tab: you (picture and name), your stats, shelf tools, every setting, and your
- * collection's value at the bottom.
+ * The Profile tab: your card (picture and name) on top, then your boxes in the order you set:
+ * stats, the games you collect, and your collection's value. [editing] shows them as a list to
+ * reorder; [toolsOpen] shows the shelf tools. Settings is its own screen, from the gear.
  */
 @Composable
 fun ProfilePane(
     vm: ProfileViewModel,
     statsVm: StatsViewModel,
-    settingsVm: SettingsViewModel,
     collectionVm: CollectionViewModel,
     libraryVm: LibraryViewModel,
+    editing: Boolean,
+    onDoneEditing: () -> Unit,
+    toolsOpen: Boolean,
+    onToolsClosed: () -> Unit,
     onFillMissing: (Section) -> Unit,
     onDuplicates: () -> Unit,
     onImport: () -> Unit,
@@ -127,11 +185,11 @@ fun ProfilePane(
 ) {
     val avatar by vm.avatar.collectAsStateWithLifecycle()
     val ui by statsVm.ui.collectAsStateWithLifecycle()
-    val enrich by libraryVm.enrich.collectAsStateWithLifecycle()
+    val order by vm.order.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var editingName by remember { mutableStateOf(false) }
     var editingAvatar by remember { mutableStateOf(false) }
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var viewingAvatar by remember { mutableStateOf(false) }
     val section = Section.entries[tab]
     val shownName = vm.name.ifBlank { "You" }
 
@@ -143,93 +201,151 @@ fun ProfilePane(
         item(key = "me") {
             ToonCard {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clip(CircleShape).clickable { editingAvatar = true }) { ProfileAvatar(shownName, avatar, 72.dp) }
+                    Box(Modifier.clip(CircleShape).clickable { viewingAvatar = true }) { ProfileAvatar(shownName, avatar, 72.dp) }
                     Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Row(Modifier.clip(RoundedCornerShape(6.dp)).clickable { editingName = true }, verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                vm.name.ifBlank { "Set your name" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).clickable { editingName = true }, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            vm.name.ifBlank { "Set your name" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Default.Edit, "Change your name", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        if (editing) {
+            item(key = "edit-head") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Move the boxes with the arrows", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { vm.setOrder(ProfileBox.entries) }) { Text("Reset") }
+                    ToonButton(onClick = onDoneEditing, small = true) { Text("Done") }
+                }
+            }
+            itemsIndexed(order, key = { _, b -> "edit-" + b.key }) { i, b ->
+                ToonCard(Modifier.animateItem()) {
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(b.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        IconButton(onClick = { vm.move(i, -1) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, "Move ${b.label} up") }
+                        IconButton(onClick = { vm.move(i, +1) }, enabled = i < order.size - 1) { Icon(Icons.Default.KeyboardArrowDown, "Move ${b.label} down") }
+                    }
+                }
+            }
+        } else {
+            order.forEach { b ->
+                when (b) {
+                    ProfileBox.STATS -> item(key = b.key) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Stats", style = MaterialTheme.typography.titleMedium)
+                            ShelfTabs(
+                                labels = Section.entries.map { "${it.label}  ${ui?.stats?.of(it)?.entries ?: 0}" },
+                                selected = tab, onSelect = { tab = it },
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Default.Edit, "Change your name", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            ui?.let { HeadlineTiles(it.stats.of(section)) }
                         }
-                        Text(
-                            "Friends see your picture and name on the shelf you share. Tap the picture to change it.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
-                }
-            }
-        }
-
-        // Stats, Read or Watch.
-        item(key = "stats-head") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Stats", style = MaterialTheme.typography.titleMedium)
-                ShelfTabs(
-                    labels = Section.entries.map { "${it.label}  ${ui?.stats?.of(it)?.entries ?: 0}" },
-                    selected = tab, onSelect = { tab = it },
-                )
-            }
-        }
-        ui?.let { u ->
-            val st = u.stats.of(section)
-            item(key = "tiles") { HeadlineTiles(st) }
-            item(key = "status") { StatusCard(st) }
-            item(key = "totals") { TotalsCard(st) }
-            item(key = "score") { ScoreCard(st) }
-            if (st.topGenres.isNotEmpty()) item(key = "genres") { GenresCard(st) }
-            val reviews = u.comics.count { it.kind.section == section && it.review.isNotBlank() }
-            if (reviews > 0) item(key = "reviews") {
-                TextButton(onClick = onAllStats) { Text("Your reviews ($reviews)") }
-            }
-        }
-
-        // Tools that used to sit in the ⋮ menu.
-        item(key = "tools") {
-            ToonCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Shelf tools", style = MaterialTheme.typography.titleMedium)
-                    if (enrich.running) Banner(
-                        "Looking up covers… ${enrich.done}/${enrich.total} · ${enrich.matched} matched",
-                        progress = if (enrich.total > 0) enrich.done.toFloat() / enrich.total else 0f,
-                        actionLabel = "Stop", onAction = libraryVm::stopLookup,
-                    )
-                    ToolRow("Fill missing info online", "Covers, genres and alternate titles for your ${section.label} entries") { onFillMissing(section) }
-                    ToolRow("Find duplicates", "Entries that look like the same title") { onDuplicates() }
-                    ToolRow("Import a list", "From a file, a backup or pasted text") { onImport() }
-                }
-            }
-        }
-
-        // Every setting, folded away until you open it.
-        item(key = "settings-head") {
-            ToonCard(onClick = { settingsOpen = !settingsOpen }) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Settings", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Theme, alerts, online sources, collection, backup and export",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    ProfileBox.STATUS -> ui?.let { u -> item(key = b.key) { StatusCard(u.stats.of(section)) } }
+                    ProfileBox.TOTALS -> ui?.let { u -> item(key = b.key) { TotalsCard(u.stats.of(section)) } }
+                    ProfileBox.SCORE -> ui?.let { u -> item(key = b.key) { ScoreCard(u.stats.of(section)) } }
+                    ProfileBox.GENRES -> ui?.let { u -> if (u.stats.of(section).topGenres.isNotEmpty()) item(key = b.key) { GenresCard(u.stats.of(section)) } }
+                    ProfileBox.REVIEWS -> ui?.let { u ->
+                        val reviews = u.comics.count { it.kind.section == section && it.review.isNotBlank() }
+                        if (reviews > 0) item(key = b.key) {
+                            ToonCard(onClick = onAllStats) {
+                                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Your ${section.label} reviews", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                    Text("$reviews", style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
                     }
-                    Icon(if (settingsOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (settingsOpen) "Hide settings" else "Show settings")
+                    ProfileBox.GAMES -> item(key = b.key) { GamesCard(vm) }
+                    ProfileBox.VALUE -> item(key = b.key) { CollectionValueCard(collectionVm) }
                 }
-            }
-        }
-        if (settingsOpen) item(key = "settings") { SettingsContent(settingsVm, onImport) }
-
-        item(key = "value") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Collection", style = MaterialTheme.typography.titleMedium)
-                CollectionValueCard(collectionVm)
             }
         }
     }
 
     if (editingName) NameDialog(vm.name, onDismiss = { editingName = false }) { vm.rename(it); editingName = false }
+    if (viewingAvatar) AvatarViewer(shownName, avatar, onDismiss = { viewingAvatar = false }, onChange = { viewingAvatar = false; editingAvatar = true })
     if (editingAvatar) AvatarSheet(vm, shownName, avatar, onDismiss = { editingAvatar = false })
+    if (toolsOpen) ToolsSheet(libraryVm, onFillMissing, onDuplicates, onImport, onDismiss = onToolsClosed)
+}
+
+/** The card games you collect: narrows Add card, the scanner, Expansions and the Collection tab. */
+@Composable
+private fun GamesCard(vm: ProfileViewModel) {
+    val mine by vm.myGames.collectAsStateWithLifecycle()
+    ToonCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Games I collect", style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CardGame.entries.forEach { g ->
+                    ToonChip(selected = g in mine, onClick = { vm.setMyGames(if (g in mine) mine - g else mine + g) }, label = g.label)
+                }
+            }
+        }
+    }
+}
+
+/** Shelf tools, from the wrench at the top. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ToolsSheet(
+    libraryVm: LibraryViewModel,
+    onFillMissing: (Section) -> Unit, onDuplicates: () -> Unit, onImport: () -> Unit, onDismiss: () -> Unit,
+) {
+    val enrich by libraryVm.enrich.collectAsStateWithLifecycle()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Tools", style = MaterialTheme.typography.titleLarge)
+            if (enrich.running) Banner(
+                "Looking up covers… ${enrich.done}/${enrich.total} · ${enrich.matched} matched",
+                progress = if (enrich.total > 0) enrich.done.toFloat() / enrich.total else 0f,
+                actionLabel = "Stop", onAction = libraryVm::stopLookup,
+            )
+            Section.entries.forEach { s ->
+                ToolRow("Fill missing info: ${s.label}", "Covers, genres and alternate titles") { onDismiss(); onFillMissing(s) }
+            }
+            ToolRow("Find duplicates", "Entries that look like the same title") { onDismiss(); onDuplicates() }
+            ToolRow("Import a list", "From a file, a backup or pasted text") { onDismiss(); onImport() }
+        }
+    }
+}
+
+/** Your picture, big: pinch to zoom, drag to look around, double-tap to reset. */
+@Composable
+private fun AvatarViewer(name: String, avatar: Avatar, onDismiss: () -> Unit, onChange: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.88f)).clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss,
+            ),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(1f).padding(24.dp)
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            offset = if (scale == 1f) Offset.Zero else offset + pan
+                        }
+                    }
+                    .pointerInput(Unit) { detectTapGestures(onDoubleTap = { scale = 1f; offset = Offset.Zero }) }
+                    .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+                contentAlignment = Alignment.Center,
+            ) {
+                BoxWithConstraints { ProfileAvatar(name, avatar, maxWidth) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ToonButton(onClick = onChange, small = true) { Text("Change picture") }
+                ToonButton(onClick = onDismiss, kind = ButtonKind.OUTLINED, small = true) { Text("Close") }
+            }
+        }
+    }
 }
 
 @Composable
@@ -282,18 +398,21 @@ private fun AvatarSheet(vm: ProfileViewModel, name: String, avatar: Avatar, onDi
                 PokemonPicker(vm, onPick = { n -> vm.setAvatar(avatar.copy(photo = null, dex = n)); choosingPokemon = false }, onBack = { choosingPokemon = false })
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ToonButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.weight(1f), small = true) { Text("Choose a photo") }
-                    ToonButton(onClick = { choosingPokemon = true }, Modifier.weight(1f), kind = ButtonKind.OUTLINED, small = true) { Text("Pick a Pokémon") }
+                    ToonButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.weight(1f), small = true) { Text("Photo") }
+                    ToonButton(onClick = { choosingPokemon = true }, Modifier.weight(1f), kind = ButtonKind.OUTLINED, small = true) { Text("Pokémon") }
+                    ToonButton(onClick = { vm.setAvatar(Avatar(color = avatar.color)) }, Modifier.weight(1f), kind = ButtonKind.OUTLINED, small = true) { Text("Initial") }
                 }
-                Text("Or your initial on a colour", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AvatarColors.forEachIndexed { i, _ ->
-                        val plain = Avatar(color = i)
-                        val on = avatar.photo == null && avatar.dex == null && avatar.color == i
-                        Box(
-                            Modifier.clip(CircleShape).clickable { vm.setAvatar(plain) }
-                                .then(if (on) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
-                        ) { ProfileAvatar(name, plain, 44.dp) }
+                if (avatar.photo == null) {
+                    // Changes only the colour: your Pokémon (or initial) stays.
+                    Text("Background colour", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AvatarColors.forEachIndexed { i, _ ->
+                            val look = avatar.copy(color = i)
+                            Box(
+                                Modifier.clip(CircleShape).clickable { vm.setAvatar(look) }
+                                    .then(if (avatar.color == i) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
+                            ) { ProfileAvatar(name, look, 44.dp) }
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

@@ -204,6 +204,19 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("shareName", null).orEmpty()
         set(v) { prefs.edit().putString("shareName", v.trim()).apply() }
 
+    /** Settings shows the explanation under each setting unless you switch tips off. */
+    private val _settingsTips = MutableStateFlow(prefs.getBoolean("settingsTips", true))
+    val settingsTips: StateFlow<Boolean> = _settingsTips.asStateFlow()
+    fun setSettingsTips(on: Boolean) {
+        prefs.edit().putBoolean("settingsTips", on).apply()
+        _settingsTips.value = on
+    }
+
+    /** The Profile tab's boxes, top to bottom (keys from ProfileBox); empty = the standard order. */
+    var profileOrder: List<String>
+        get() = prefs.getString("profileOrder", null).orEmpty().split(',').filter { it.isNotBlank() }
+        set(v) { prefs.edit().putString("profileOrder", v.joinToString(",")).apply() }
+
     /** Your profile picture: a photo, a Pokémon or a coloured initial. Travels on your shared shelf. */
     private val _avatar = MutableStateFlow(
         com.splishsplash.toonshelf.data.Avatar(
