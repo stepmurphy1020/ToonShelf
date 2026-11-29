@@ -375,6 +375,15 @@ class CardRepository(
                 )
             }
         }
+        // Pokémon cards never linked to the database (typed in or imported): TCGplayer's price by set and number.
+        val unlinked = dao.getAll().filter { c ->
+            c.game == CardGame.POKEMON && c.sourceId == null && !c.setName.isNullOrBlank() && !c.number.isNullOrBlank() && DexImport.dexIdOf(c)?.startsWith("jpn_") != true
+        }
+        for (c in unlinked) {
+            val p = withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c.setName, c.number, c.name) }.getOrNull() }
+                ?.let { TcgCsv.priceFor(it.prices, c.finish) } ?: continue
+            updated += c.copy(marketPrice = p, priceUpdatedAt = now)
+        }
         // Cards the Pokémon database doesn't have (Japanese ones from Dex): priced off their Dex page.
         val dexOnly = dao.getAll().filter { c ->
             c.game == CardGame.POKEMON && (c.sourceId == null || c.sourceId.startsWith("jpn_")) && DexImport.dexIdOf(c)?.startsWith("jpn_") == true
@@ -391,7 +400,7 @@ class CardRepository(
         }
         if (updated.isNotEmpty()) dao.updateAll(updated)
         prefs.edit().putLong("pricesAt", now).apply()
-        recordHistory((all + dexOnly).associate { it.id to it.marketPrice }, updated, now)
+        recordHistory((all + dexOnly + unlinked).associate { it.id to it.marketPrice }, updated, now)
         return updated.size
     }
 

@@ -655,7 +655,7 @@ fun CardDetailScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (c.wishlist) "On the wishlist" else "Your copy", style = MaterialTheme.typography.titleSmall)
                         c.marketPrice?.let { ValueRow("Market price (each)", formatMoney(it)) }
-                        c.manualValue?.let { ValueRow("Your value (each)", formatMoney(it)) }
+                        c.manualValue?.let { ValueRow("Custom market price (each)", formatMoney(it)) }
                         if (c.quantity > 1) ValueRow("Copies", "×${c.quantity}")
                         if (!c.wishlist) ValueRow("Total", formatMoney(c.totalValue))
                         c.purchasePrice?.let { ValueRow("Paid (each)", formatMoney(it)) }
@@ -663,9 +663,10 @@ fun CardDetailScreen(
                             Text("Price updated " + DateUtils.getRelativeTimeSpanString(it), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                         }
                         if (c.isGraded && c.manualValue == null) Text(
-                            "Market prices are for raw (ungraded) copies. Set \"Your value\" for this slab.",
+                            "Market prices are for raw (ungraded) copies. Set a custom market price for this slab.",
                             style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
                         )
+                        if (!st.readOnly) YourPrice(vm, c)
                     }
                 }
                 if (!st.readOnly) PricePanel(vm, c)
@@ -869,6 +870,22 @@ private fun MarketTile(m: MarketPrice, onClick: () -> Unit) {
 }
 
 /** Price alerts for one of your cards. (Its price history and the trade switch are further up the page.) */
+/** Type your own price for a card; it's used instead of the market price (and kept through price refreshes). */
+@Composable
+private fun YourPrice(vm: CollectionViewModel, c: Card) {
+    var text by remember(c.id, c.manualValue) { mutableStateOf(c.manualValue?.let { "%.2f".format(it) }.orEmpty()) }
+    val typed = text.replace(',', '.').replace("$", "").trim().toDoubleOrNull()?.takeIf { it >= 0 }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            text, { text = it }, Modifier.weight(1f), singleLine = true,
+            label = { Text(if (c.marketPrice == null) "Custom market price each (\$) · none found yet" else "Custom market price each (\$)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+        if (typed != null && typed != c.manualValue) TextButton(onClick = { vm.setMyValue(c, typed) }) { Text("Save") }
+        else if (c.manualValue != null) TextButton(onClick = { text = ""; vm.setMyValue(c, null) }) { Text("Clear") }
+    }
+}
+
 @Composable
 private fun PricePanel(vm: CollectionViewModel, c: Card) {
     var above by remember(c.id, c.alertAbove) { mutableStateOf(c.alertAbove?.let { "%.2f".format(it) }.orEmpty()) }
@@ -1252,11 +1269,11 @@ private fun DetailsForm(f: CardForm, binders: List<Binder>, vm: CardEditViewMode
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) { field("Paid each ($)", f.paid, KeyboardType.Decimal) { v -> vm.update { it.copy(paid = v) } } }
-            Box(Modifier.weight(1f)) { field("Your value each ($)", f.myValue, KeyboardType.Decimal) { v -> vm.update { it.copy(myValue = v) } } }
+            Box(Modifier.weight(1f)) { field("Custom market price each ($)", f.myValue, KeyboardType.Decimal) { v -> vm.update { it.copy(myValue = v) } } }
         }
         Text(
             if (pop) "Pops have no free price source: check eBay sold listings on the Pop's page and put what it's worth here."
-            else "\"Your value\" overrides the market price — handy for slabs and sports cards.",
+            else "A custom market price is used instead of the found one — handy for slabs and sports cards.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 

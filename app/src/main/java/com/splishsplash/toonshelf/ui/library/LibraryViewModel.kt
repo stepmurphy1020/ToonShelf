@@ -84,11 +84,11 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
     private val _finishPrompt = MutableStateFlow<Comic?>(null)
     val finishPrompt: StateFlow<Comic?> = _finishPrompt.asStateFlow()
 
-    val state: StateFlow<LibraryState> = combine(c.repository.comics, _filter, c.prefs.dismissedGroups) { all, f, dismissed ->
+    val state: StateFlow<LibraryState> = combine(c.repository.comics, _filter, c.prefs.dismissedGroups, c.prefs.badgeSeen) { all, f, dismissed, seen ->
         val groups = findDuplicateGroups(all).count { groupSignature(it) !in dismissed }
         computeShelf(all, f).copy(
             duplicateGroups = groups,
-            newCounts = all.filter(com.splishsplash.toonshelf.online.ReleaseCheck::hasNew).groupingBy { it.kind.section }.eachCount(),
+            newCounts = badgeCounts(all, seen),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState())
 
@@ -133,8 +133,8 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
 
     fun dismissFinish() { _finishPrompt.value = null }
 
-    /** Clears the "new" badges on the tab you're on. */
-    fun clearNew() = viewModelScope.launch { c.repository.clearNew(_filter.value.section) }
+    /** Clears the bottom-bar "new" count for the tab you're on. The titles keep their NEW tag and their place at the top. */
+    fun clearNew() = c.prefs.clearBadge(_filter.value.section)
 
     /** Entries on this tab still missing info (no cover or most details), for "Fill missing info online". */
     suspend fun idsNeedingLookup(section: Section = _filter.value.section): List<Long> =
@@ -201,6 +201,14 @@ fun computeShelf(all: List<Comic>, f: LibraryFilter): LibraryState {
         .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
     return LibraryState(true, totals, kindCounts, rows, counts, 0, genres)
 }
+
+/**
+ * The bottom-bar counts: titles with something new that was found after you last cleared that
+ * tab's count ([seen]: section name → time).
+ */
+fun badgeCounts(all: List<Comic>, seen: Map<String, Long>): Map<Section, Int> = all
+    .filter { com.splishsplash.toonshelf.online.ReleaseCheck.hasNew(it) && (it.newReleaseAt ?: 0L) > (seen[it.kind.section.name] ?: 0L) }
+    .groupingBy { it.kind.section }.eachCount()
 
 /** When an entry last changed: you updating it, or a new chapter or episode being found. */
 fun lastActivity(c: Comic): Long =

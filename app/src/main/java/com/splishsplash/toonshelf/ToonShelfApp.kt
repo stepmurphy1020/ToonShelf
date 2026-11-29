@@ -214,6 +214,16 @@ class AppPrefs(context: Context) {
     }
 
     /** Settings shows the explanation under each setting unless you switch tips off. */
+    /** When you last cleared each tab's bottom-bar "new" count (section name → time). */
+    private val _badgeSeen = MutableStateFlow(
+        com.splishsplash.toonshelf.data.Section.entries.associate { it.name to prefs.getLong("badgeSeen_" + it.name, 0L) }
+    )
+    val badgeSeen: StateFlow<Map<String, Long>> = _badgeSeen.asStateFlow()
+    fun clearBadge(section: com.splishsplash.toonshelf.data.Section, now: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong("badgeSeen_" + section.name, now).apply()
+        _badgeSeen.value = _badgeSeen.value + (section.name to now)
+    }
+
     private val _settingsTips = MutableStateFlow(prefs.getBoolean("settingsTips", true))
     val settingsTips: StateFlow<Boolean> = _settingsTips.asStateFlow()
     fun setSettingsTips(on: Boolean) {

@@ -213,6 +213,8 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     }
 
     fun setAlerts(card: Card, above: Double?, below: Double?) = viewModelScope.launch { c.cards.update(card.copy(alertAbove = above, alertBelow = below)) }
+    /** Your own price for a card (each); it counts instead of the market price. Null goes back to the market price. */
+    fun setMyValue(card: Card, value: Double?) = viewModelScope.launch { c.cards.update(card.copy(manualValue = value)) }
     fun setTrade(card: Card, on: Boolean) = viewModelScope.launch { c.cards.update(card.copy(forTrade = on)) }
     val shareName: String get() = c.prefs.shareName
     /** Your games (empty = all); a friend's collection shows everything. */
