@@ -996,6 +996,9 @@ data class CardForm(
 )
 
 class CardEditViewModel(private val c: AppContainer, private val editId: Long, binder: Long?, wish: Boolean, game: CardGame?) : ViewModel() {
+    /** Pokémon only: search Japanese cards (by their English name). */
+    private val _japanese = MutableStateFlow(false)
+    val japanese: StateFlow<Boolean> = _japanese.asStateFlow()
     private val _form = MutableStateFlow(CardForm(binderId = binder, wishlist = wish, game = game ?: CardGame.fromName(lastGame())))
     val form: StateFlow<CardForm> = _form.asStateFlow()
     val binders = c.cards.binders.map { all -> all.filter { it.kind == BinderKind.BINDER } }
@@ -1042,7 +1045,7 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
                 _form.value = formOf(p.card).copy(binderId = f.binderId, wishlist = f.wishlist)
                 _editing.value = true
             }
-            is com.splishsplash.toonshelf.collection.PendingScan.Query -> { _form.update { it.copy(game = p.game) }; runSearch(p.text) }
+            is com.splishsplash.toonshelf.collection.PendingScan.Query -> { _form.update { it.copy(game = p.game) }; _japanese.value = p.japanese; runSearch(p.text) }
             null -> Unit
         }
     }
@@ -1085,14 +1088,23 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
         if (!g.hasDatabase) handEntry()
     }
 
+    fun setJapanese(on: Boolean) { _japanese.value = on; _search.value.query.takeIf { it.isNotBlank() }?.let(::runSearch) }
+
     fun runSearch(q: String) {
         val g = _form.value.game
         if (q.isBlank() || !g.hasDatabase) return
         _search.value = Search(q, loading = true)
+        val jp = _japanese.value && g == CardGame.POKEMON
         viewModelScope.launch {
-            val r = runCatching { c.cards.search(g, q) }
+            val r = runCatching { if (jp) c.cards.searchJapanese(q) else c.cards.search(g, q) }
             _search.value = r.fold(
-                { list -> Search(q, results = list, error = if (list.isEmpty()) "Nothing found. Check the spelling, or add it by hand." else null) },
+                { list ->
+                    Search(q, results = list, error = when {
+                        list.isNotEmpty() -> null
+                        jp -> "No Japanese cards match. Use the English name, like \"alolan muk\" or \"kangaskhan 192\", or add it by hand."
+                        else -> "Nothing found. Check the spelling, or add it by hand."
+                    })
+                },
                 { e -> Search(q, error = if (e is IOException) com.splishsplash.toonshelf.online.Http.explain(e, g.label + " search") + " Or add it by hand." else "Search failed.") },
             )
         }
@@ -1184,15 +1196,18 @@ private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEd
     ) {
         item(span = { GridItemSpan(3) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val japanese by vm.japanese.collectAsStateWithLifecycle()
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     (vm.games + f.game).distinct().sortedBy { it.ordinal }.forEach { g -> ToonChip(selected = f.game == g, onClick = { vm.setGame(g) }, label = g.label) }
+                    // Japanese Pokémon cards, found by their English name.
+                    if (f.game == CardGame.POKEMON) ToonChip(selected = japanese, onClick = { vm.setJapanese(!japanese) }, label = "Japanese")
                 }
                 if (f.game.hasDatabase) {
                     OutlinedTextField(
                         q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape,
                         placeholder = {
                             Text(when (f.game) {
-                                CardGame.POKEMON -> "Card name, e.g. Charizard 4/102"
+                                CardGame.POKEMON -> if (japanese) "English name, e.g. alolan muk" else "Card name, e.g. Charizard 4/102"
                                 CardGame.ONE_PIECE -> "Card name or number, e.g. OP01-001"
                                 else -> "Card name"
                             })

@@ -110,7 +110,9 @@ class PokemonCards : CardSource {
     override fun search(text: String): List<CardResult> {
         // "charizard 4/102" or "charizard 4" narrows to that number.
         val m = Regex("^(.*?)\\s+#?(\\w+)(?:/\\d+)?$").find(text.trim())
-        val (name, number) = if (m != null && m.groupValues[2].any(Char::isDigit)) m.groupValues[1] to m.groupValues[2] else text.trim() to null
+        val (rawName, number) = if (m != null && m.groupValues[2].any(Char::isDigit)) m.groupValues[1] to m.groupValues[2] else text.trim() to null
+        // The database writes "Muk & Alolan Muk-GX", "Mewtwo-EX"; the wildcard below catches the ending either way.
+        val name = rawName.replace(Regex("[\\s-]+(GX|EX|gx)$"), "").trim().ifEmpty { rawName }
         val q = buildString {
             append("name:\"").append(name.replace("\"", "")).append("*\"")
             number?.let { append(" number:").append(it) }

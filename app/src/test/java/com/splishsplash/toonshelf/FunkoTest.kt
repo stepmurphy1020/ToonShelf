@@ -79,4 +79,25 @@ class FunkoTest {
         assertTrue(tiles[0].url!!.contains("LH_Sold=1"))
         assertEquals(CardGame.FUNKO, CardGame.fromWord("Funko"))
     }
+
+    @Test fun geminiFlagsJapaneseCardsAndPicksALiveModel() {
+        val AI = com.splishsplash.toonshelf.collection.AiScan
+        val jp = AI.parseCard("""{"game": "pokemon", "language": "ja", "name": "Muk & Alolan Muk GX", "number": "109/095"}""", null)
+            as com.splishsplash.toonshelf.collection.ScanGuess.DatabaseCard
+        assertEquals(true, jp.japanese)
+        assertEquals("109", jp.number)
+        val en = AI.parseCard("""{"game": "pokemon", "language": "en", "name": "Pikachu", "number": "25"}""", null)
+            as com.splishsplash.toonshelf.collection.ScanGuess.DatabaseCard
+        assertEquals(false, en.japanese)
+
+        val models = """{"models":[
+            {"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-3.5-flash-lite","supportedGenerationMethods":["generateContent","countTokens"]},
+            {"name":"models/gemini-3.5-flash-lite-preview-09","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-3.5-flash-image","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]},
+            {"name":"models/gemini-3.5-pro","supportedGenerationMethods":["generateContent"]}]}"""
+        assertEquals(listOf("gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite-preview-09"), AI.pickModels(models))
+        assertEquals("API key not valid. Please pass a valid API key.", AI.errorMessage("""{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}"""))
+    }
 }

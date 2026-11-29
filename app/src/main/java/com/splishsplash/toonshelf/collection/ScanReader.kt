@@ -10,7 +10,7 @@ data class ScanLine(val text: String, val top: Float, val height: Float)
 /** What the scanner thinks it's looking at. */
 sealed interface ScanGuess {
     /** A raw card from a database game: search [query], then prefer printings numbered [number] / in [setCode]. */
-    data class DatabaseCard(val game: CardGame, val query: String, val number: String?, val setCode: String?) : ScanGuess
+    data class DatabaseCard(val game: CardGame, val query: String, val number: String?, val setCode: String?, val japanese: Boolean = false) : ScanGuess
 
     /** A PSA slab: look the cert up with PSA. */
     data class PsaSlab(val cert: String, val gradeHint: String?) : ScanGuess

@@ -70,7 +70,7 @@ sealed interface PendingScan {
     /** A pre-filled card (PSA slab, or what was read off a card with no database). */
     data class Draft(val card: Card) : PendingScan
     /** No match picked: open the search with this text. */
-    data class Query(val game: CardGame, val text: String) : PendingScan
+    data class Query(val game: CardGame, val text: String, val japanese: Boolean = false) : PendingScan
 }
 
 data class LinkProgress(val running: Boolean = false, val done: Int = 0, val total: Int = 0, val matched: Int = 0, val message: String? = null)

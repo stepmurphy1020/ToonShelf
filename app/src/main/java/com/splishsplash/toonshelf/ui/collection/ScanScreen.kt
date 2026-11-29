@@ -179,6 +179,11 @@ class ScanViewModel(private val c: AppContainer, startBinder: Long? = null) : Vi
     }
 
     private suspend fun lookUp(guess: ScanGuess.DatabaseCard): List<CardResult> {
+        if (guess.japanese) {
+            val first = c.cards.searchJapanese(ScanReader.query(guess))
+            val list = if (first.isEmpty() && guess.number != null) c.cards.searchJapanese(guess.query) else first
+            return ScanReader.rank(guess, list)
+        }
         val first = c.cards.search(guess.game, ScanReader.query(guess))
         val list = if (first.isEmpty() && ScanReader.query(guess) != guess.query) c.cards.search(guess.game, guess.query) else first
         return ScanReader.rank(guess, list)
@@ -192,10 +197,13 @@ class ScanViewModel(private val c: AppContainer, startBinder: Long? = null) : Vi
                     val r = runCatching { lookUp(guess) }
                     _phase.value = r.fold(
                         { list ->
-                            if (list.isEmpty()) Phase.Problem("Couldn't find \"${guess.query}\" in ${guess.game.label}.", query = PendingScan.Query(guess.game, guess.query))
+                            if (list.isEmpty()) Phase.Problem(
+                                "Couldn't find \"${guess.query}\"" + (if (guess.japanese) " in Japanese ${guess.game.label} cards." else " in ${guess.game.label}."),
+                                query = PendingScan.Query(guess.game, guess.query, guess.japanese),
+                            )
                             else Phase.Results(guess, list.take(30))
                         },
-                        { e -> Phase.Problem(if (e is IOException) com.splishsplash.toonshelf.online.Http.explain(e) else "Lookup failed.", query = PendingScan.Query(guess.game, guess.query)) },
+                        { e -> Phase.Problem(if (e is IOException) com.splishsplash.toonshelf.online.Http.explain(e) else "Lookup failed.", query = PendingScan.Query(guess.game, guess.query, guess.japanese)) },
                     )
                 }
             }
@@ -501,7 +509,7 @@ private fun ScanPanel(vm: ScanViewModel, capture: ImageCapture, onSettings: () -
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ToonButton(onClick = vm::rescan, kind = ButtonKind.OUTLINED, small = true) { Text("Scan again") }
-                    TextButton(onClick = { vm.openSearch(PendingScan.Query(p.guess.game, p.guess.query)) }) { Text("None of these") }
+                    TextButton(onClick = { vm.openSearch(PendingScan.Query(p.guess.game, p.guess.query, p.guess.japanese)) }) { Text("None of these") }
                 }
             }
             is ScanViewModel.Phase.Problem -> {
