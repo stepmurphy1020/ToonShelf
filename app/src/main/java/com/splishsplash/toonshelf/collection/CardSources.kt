@@ -116,14 +116,30 @@ class PokemonCards : CardSource {
             number?.let { append(" number:").append(it) }
         }
         val url = "https://api.pokemontcg.io/v2/cards?q=${Http.enc(q)}&pageSize=60&orderBy=-set.releaseDate"
+        val found = try {
+            parseList(Http.fetch("Pokémon TCG API", url) ?: return emptyList())
+        } catch (e: IOException) {
+            // The Pokémon TCG API is down or too slow: TCGdex has the same cards, with prices.
+            return runCatching { TcgDex.search(name, number) }.getOrElse { throw e }.let { TcgCsv.fill(it, onlyMissing = true, maxSets = 6) }
+        }
         // New sets have no prices in this database any more: TCGplayer's fill them in.
-        return TcgCsv.fill(parseList(Http.fetch("Pokémon TCG API", url) ?: return emptyList()), onlyMissing = true, maxSets = 6)
+        return TcgCsv.fill(found, onlyMissing = true, maxSets = 6)
     }
 
-    override fun lookup(sourceIds: List<String>): Map<String, CardResult> = TcgCsv.fill(sourceIds.chunked(25).flatMap { chunk ->
-        val q = chunk.joinToString(" OR ") { "id:\"$it\"" }
-        parseList(Http.fetch("Pokémon TCG API", "https://api.pokemontcg.io/v2/cards?q=${Http.enc(q)}&pageSize=250") ?: return@flatMap emptyList())
-    }, onlyMissing = false).associateBy { it.sourceId }
+    override fun lookup(sourceIds: List<String>): Map<String, CardResult> {
+        // Japanese cards found through TCGdex aren't in this database; their prices come from TCGplayer by set and number.
+        val (dex, ours) = sourceIds.filterNot { it.startsWith(JapaneseCards.PREFIX) }.partition { it.startsWith(TcgDex.PREFIX) }
+        val fromDex = if (dex.isEmpty()) emptyList() else TcgDex.cards(dex.map { it.removePrefix(TcgDex.PREFIX) })
+        val fromApi = try {
+            ours.chunked(25).flatMap { chunk ->
+                val q = chunk.joinToString(" OR ") { "id:\"$it\"" }
+                parseList(Http.fetch("Pokémon TCG API", "https://api.pokemontcg.io/v2/cards?q=${Http.enc(q)}&pageSize=250") ?: return@flatMap emptyList())
+            }
+        } catch (e: IOException) {
+            if (fromDex.isEmpty()) throw e else emptyList()
+        }
+        return TcgCsv.fill(fromApi + fromDex, onlyMissing = false).associateBy { it.sourceId }
+    }
 
     companion object {
         fun finishOf(key: String): CardFinish = when (key) {

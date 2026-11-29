@@ -44,6 +44,7 @@ fun CardResult.toCard(finish: CardFinish, now: Long = System.currentTimeMillis()
     return Card(
         game = game, name = name, setName = setName, setCode = setCode, number = number, rarity = rarity,
         setTotal = setTotal, imageUrl = imageUrl, imageUri = imageUrl, sourceId = sourceId, finish = finish,
+        language = if (sourceId.startsWith(JapaneseCards.PREFIX)) "Japanese" else null,
         marketPrice = price, priceAtAdd = price, priceUpdatedAt = if (price != null) now else null,
         year = year, addedAt = now, updatedAt = now,
     )
@@ -132,6 +133,14 @@ class CardRepository(
             if (wait > 0) delay(wait)
             try { withContext(Dispatchers.IO) { block() } } finally { last[0] = System.currentTimeMillis() }
         }
+    }
+
+    /** Japanese Pokémon cards by their English (or Japanese) name. */
+    suspend fun searchJapanese(text: String): List<CardResult> = withContext(Dispatchers.IO) {
+        if (JapaneseCards.names.isEmpty()) runCatching {
+            JapaneseCards.loadNames(context.assets.open("pokemon-ja.tsv").bufferedReader(Charsets.UTF_8).use { it.readText() })
+        }
+        JapaneseCards.search(text)
     }
 
     suspend fun search(game: CardGame, text: String): List<CardResult> {

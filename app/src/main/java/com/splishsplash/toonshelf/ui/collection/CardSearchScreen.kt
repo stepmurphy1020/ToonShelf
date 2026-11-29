@@ -80,13 +80,20 @@ class CardSearchViewModel(private val c: AppContainer) : ViewModel() {
     private val _online = MutableStateFlow(Online())
     val online: StateFlow<Online> = _online.asStateFlow()
 
-    fun search(game: CardGame, q: String) {
+    fun search(game: CardGame, q: String, japanese: Boolean = false) {
         if (q.isBlank()) return
         _online.value = Online(q, loading = true)
+        val jp = japanese && game == CardGame.POKEMON
         viewModelScope.launch {
-            val r = runCatching { c.cards.search(game, q.trim()) }
+            val r = runCatching { if (jp) c.cards.searchJapanese(q.trim()) else c.cards.search(game, q.trim()) }
             _online.value = r.fold(
-                { list -> Online(q, results = list, error = if (list.isEmpty()) "No ${game.label} cards match \"$q\"." else null) },
+                { list ->
+                    Online(q, results = list, error = when {
+                        list.isNotEmpty() -> null
+                        jp -> "No Japanese cards match \"$q\". Use the Pokémon's English name, like \"alolan muk\" or \"kangaskhan 192\"."
+                        else -> "No ${game.label} cards match \"$q\"."
+                    })
+                },
                 { e -> Online(q, error = if (e is IOException) Http.explain(e, game.label + " search") else "Search failed.") },
             )
         }
@@ -130,6 +137,7 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
     var online1 by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var game by rememberSaveable { mutableStateOf(vm.games.firstOrNull()?.name ?: CardGame.POKEMON.name) }
+    var japanese by rememberSaveable { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val binders by vm.binders.collectAsStateWithLifecycle()
     var folderFor by remember { mutableStateOf<CardResult?>(null) }
@@ -154,20 +162,24 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
                 ToonChip(selected = !online1, onClick = { online1 = false }, label = "My collection")
                 ToonChip(selected = online1, onClick = { online1 = true }, label = "Find cards")
             }
-            if (online1 && vm.games.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(vm.games) { x -> ToonChip(selected = g == x, onClick = { game = x.name; if (query.isNotBlank()) vm.search(x, query) }, label = x.label) }
+            if (online1 && (vm.games.size > 1 || g == CardGame.POKEMON)) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (vm.games.size > 1) items(vm.games) { x -> ToonChip(selected = g == x, onClick = { game = x.name; if (query.isNotBlank()) vm.search(x, query, japanese) }, label = x.label) }
+                // Japanese Pokémon cards: search by the English name; shown with TCGplayer's English names and prices.
+                if (g == CardGame.POKEMON) item {
+                    ToonChip(selected = japanese, onClick = { japanese = !japanese; if (query.isNotBlank()) vm.search(g, query, japanese) }, label = "Japanese")
+                }
             }
             OutlinedTextField(
                 query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, shape = CircleShape,
-                placeholder = { Text(if (online1) "${g.label} card name or number" else "Name, set, number, player…") },
+                placeholder = { Text(if (online1 && japanese && g == CardGame.POKEMON) "English name, e.g. alolan muk" else if (online1) "${g.label} card name or number" else "Name, set, number, player…") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { if (online1) vm.search(g, query) }),
+                keyboardActions = KeyboardActions(onSearch = { if (online1) vm.search(g, query, japanese) }),
             )
             // Autocomplete: your own cards' names, or every card name for the game you're searching.
             if (!online1 || query != online.query) NameSuggestions(
                 if (online1) g else null, query, if (online1) gameNames else ownNames,
-                onPick = { n -> query = n; if (online1) vm.search(g, n) },
+                onPick = { n -> query = n; if (online1) vm.search(g, n, japanese) },
             )
             if (!online1) {
                 if (q0.isEmpty()) Text("Type to search everything you own and want.", color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -272,7 +272,12 @@ internal fun jpeg(b: Bitmap): ByteArray {
 private fun FunkoCamera(vm: FunkoScanViewModel, mode: FunkoMode, capture: ImageCapture, busy: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    val previewView = remember { PreviewView(context).apply {
+        scaleType = PreviewView.ScaleType.FILL_CENTER
+        // Drawn as part of the page (TextureView), so it moves with the page when you come back to it,
+        // instead of a SurfaceView that can stay put and cover the chips and text.
+        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+    } }
     val modeNow by androidx.compose.runtime.rememberUpdatedState(mode)
     val busyNow by androidx.compose.runtime.rememberUpdatedState(busy)
     DisposableEffect(owner) {
