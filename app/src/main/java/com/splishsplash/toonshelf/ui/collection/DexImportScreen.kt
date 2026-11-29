@@ -226,12 +226,21 @@ class DexImportViewModel(private val c: AppContainer) : ViewModel() {
         // Anything the Pokémon database didn't return (Japanese cards, or it was down) is named from Dex's card page.
         val missing = (fresh.map { it.cardId } + deckTiles.map { it.cardId }).distinct().filter { it !in found }
         val titles = HashMap<String, Pair<String, String?>>()
+        val dexPrices = HashMap<String, DexImport.Prices>()
         for ((i, id) in missing.withIndex()) {
-            withContext(Dispatchers.IO) { runCatching { Http.fetch("Dex", DexImport.cardPageUrl(id), headers = DexImport.PAGE_HEADERS)?.let(DexImport::parseTitle) }.getOrNull() }?.let { titles[id] = it }
+            val html = withContext(Dispatchers.IO) { runCatching { Http.fetch("Dex", DexImport.cardPageUrl(id), headers = DexImport.PAGE_HEADERS) }.getOrNull() }
+            html?.let(DexImport::parseTitle)?.let { titles[id] = it }
+            html?.let(DexImport::parsePrices)?.takeIf { !it.isEmpty }?.let { dexPrices[id] = it }
             _phase.value = Phase.Resolving(done + i + 1, done + missing.size)
             delay(150)
         }
-        val sync = DexImport.sync(DexImport.drafts(fresh, found, titles, binder = "Dex", now = System.currentTimeMillis()), c.cards.getAll())
+        val now = System.currentTimeMillis()
+        // Japanese cards: their price comes off the Dex page read above.
+        val priced = DexImport.drafts(fresh, found, titles, binder = "Dex", now = now).map { d ->
+            val p = if (d.card.marketPrice == null) DexImport.dexIdOf(d.card)?.let { dexPrices[it] }?.priceFor(d.card.finish) else null
+            if (p == null) d else d.copy(card = d.card.copy(marketPrice = p, priceUpdatedAt = now, priceAtAdd = if (d.card.wishlist) null else p))
+        }
+        val sync = DexImport.sync(priced, c.cards.getAll())
         val drafts = sync.add
         _phase.value = Phase.Preview(
             name, drafts, copies = drafts.sumOf { it.card.quantity } + sync.got.size, matched = fresh.count { it.cardId in found },

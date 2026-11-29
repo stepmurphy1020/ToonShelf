@@ -212,6 +212,30 @@ object DexImport {
         return Snapshot(tiles, o.optBoolean("atEnd"), o.optBoolean("error"))
     }
 
+    /**
+     * A card's prices off its Dex page, in US dollars: the price Dex shows for each variant
+     * ("Holo $1.66"), and the lowest marketplace offer as a fallback. Japanese cards get their
+     * prices this way, since the Pokémon card database only has English ones.
+     */
+    data class Prices(val byFinish: Map<CardFinish, Double>, val low: Double?) {
+        fun priceFor(f: CardFinish): Double? = byFinish[f] ?: byFinish.values.singleOrNull() ?: byFinish[CardFinish.NORMAL] ?: low
+        val isEmpty get() = byFinish.isEmpty() && low == null
+    }
+
+    fun parsePrices(html: String): Prices {
+        // The variant list as text: "|Holo|$1.66|Reverse Holo|$0.40|".
+        val text = html.replace(Regex("(?s)<script.*?</script>"), "").replace(Regex("<[^>]+>"), "|").replace(Regex("\\|[\\s|]*"), "|")
+        val area = "|" + text.substringAfter("|Notes|", text)
+        val byFinish = LinkedHashMap<CardFinish, Double>()
+        Regex("\\|([A-Za-z1][A-Za-z0-9 ]{1,24})\\|\\$(\\d[\\d,]*(?:\\.\\d+)?)(?=\\|)").findAll(area).take(8).forEach { m ->
+            val price = m.groupValues[2].replace(",", "").toDoubleOrNull() ?: return@forEach
+            val f = finishOf(m.groupValues[1])
+            if (f != CardFinish.OTHER) byFinish.putIfAbsent(f, price)
+        }
+        val low = Regex("\"lowPrice\"\\s*:\\s*\"?(\\d[\\d.]*)").find(html)?.groupValues?.get(1)?.toDoubleOrNull()
+        return Prices(byFinish, low)
+    }
+
     /** "Mega Kangaskhan ex - Mega Symphonia | Dex - for TCG Collectors" → name and set. */
     fun parseTitle(html: String): Pair<String, String?>? {
         val raw = Regex("<title>([^<]+)</title>").find(html)?.groupValues?.get(1) ?: return null

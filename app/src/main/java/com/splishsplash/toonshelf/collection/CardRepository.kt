@@ -367,9 +367,23 @@ class CardRepository(
                 )
             }
         }
+        // Cards the Pokémon database doesn't have (Japanese ones from Dex): priced off their Dex page.
+        val dexOnly = dao.getAll().filter { c ->
+            c.game == CardGame.POKEMON && (c.sourceId == null || c.sourceId.startsWith("jpn_")) && DexImport.dexIdOf(c)?.startsWith("jpn_") == true
+        }
+        val dexPrices = HashMap<String, DexImport.Prices>()
+        for (id in dexOnly.mapNotNull { DexImport.dexIdOf(it) }.distinct()) {
+            withContext(Dispatchers.IO) { runCatching { Http.fetch("Dex", DexImport.cardPageUrl(id), headers = DexImport.PAGE_HEADERS) }.getOrNull() }
+                ?.let(DexImport::parsePrices)?.takeIf { !it.isEmpty }?.let { dexPrices[id] = it }
+            kotlinx.coroutines.delay(250)
+        }
+        for (c in dexOnly) {
+            val p = dexPrices[DexImport.dexIdOf(c)]?.priceFor(c.finish) ?: continue
+            updated += c.copy(marketPrice = p, priceUpdatedAt = now)
+        }
         if (updated.isNotEmpty()) dao.updateAll(updated)
         prefs.edit().putLong("pricesAt", now).apply()
-        recordHistory(all.associate { it.id to it.marketPrice }, updated, now)
+        recordHistory((all + dexOnly).associate { it.id to it.marketPrice }, updated, now)
         return updated.size
     }
 
