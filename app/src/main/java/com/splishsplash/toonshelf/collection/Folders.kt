@@ -15,7 +15,7 @@ import org.json.JSONObject
  */
 data class SmartRule(
     val game: CardGame? = null,
-    /** Card name, player or character. */
+    /** Card name, player or character. Several can be split with commas or underscores: "Scraggy, Scrafty". */
     val name: String = "",
     /** Set name or set code. */
     val set: String = "",
@@ -32,13 +32,16 @@ data class SmartRule(
     val showMissing: Boolean = true,
 ) {
     /** The card database can fill in what you're missing: needs a card name (and, if a game is picked, one with a database). */
-    val looksUpMissing: Boolean get() = showMissing && !wishlist && name.isNotBlank() && (game == null || game.hasDatabase)
+    val looksUpMissing: Boolean get() = showMissing && !wishlist && names.isNotEmpty() && (game == null || game.hasDatabase)
+
+    /** The names this folder looks for; a card matches if it has any of them. */
+    val names: List<String> get() = splitNames(name)
 
     /** Whether a database printing fits the rules (the ones a printing can be checked against). */
     fun fits(r: CardResult): Boolean {
         fun has(field: String?, want: String) = want.isBlank() || field?.contains(want.trim(), ignoreCase = true) == true
         if (game != null && r.game != game) return false
-        if (!has(r.name, name)) return false
+        if (names.isNotEmpty() && names.none { has(r.name, it) }) return false
         if (!(has(r.setName, set) || (set.isNotBlank() && has(r.setCode, set)))) return false
         if (!has(r.rarity, rarity)) return false
         if (finish != null && finish !in r.finishes) return false
@@ -53,7 +56,7 @@ data class SmartRule(
         fun has(field: String?, want: String) = want.isBlank() || field?.contains(want.trim(), ignoreCase = true) == true
         if (c.wishlist != wishlist) return false
         if (game != null && c.game != game) return false
-        if (!(has(c.name, name) || (name.isNotBlank() && has(c.subject, name)))) return false
+        if (names.isNotEmpty() && names.none { has(c.name, it) || has(c.subject, it) }) return false
         if (!(has(c.setName, set) || (set.isNotBlank() && has(c.setCode, set)))) return false
         if (!has(c.rarity, rarity)) return false
         if (finish != null && c.finish != finish) return false
@@ -71,7 +74,7 @@ data class SmartRule(
     /** A short line for the folder tile: "Pokémon · name has "char" · over $20". */
     fun describe(): String = listOfNotNull(
         game?.label,
-        name.takeIf { it.isNotBlank() }?.let { "name has \"$it\"" },
+        names.takeIf { it.isNotEmpty() }?.let { n -> "name has " + n.joinToString(" or ") { "\"$it\"" } },
         set.takeIf { it.isNotBlank() }?.let { "set has \"$it\"" },
         rarity.takeIf { it.isNotBlank() }?.let { "rarity has \"$it\"" },
         finish?.label,
@@ -97,6 +100,9 @@ data class SmartRule(
     }.toString()
 
     companion object {
+        /** "Scraggy, Scrafty" or "scrag_scraf" -> each name on its own. */
+        fun splitNames(text: String): List<String> = text.split(',', '_', ';', '|').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+
         fun decode(json: String?): SmartRule = runCatching {
             val o = JSONObject(json ?: return SmartRule())
             SmartRule(

@@ -228,7 +228,7 @@ fun SmartFolderContents(
                 error != null -> Text("Couldn't look up the cards you're missing. $error", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 results == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularProgressIndicator(Modifier.padding(4.dp), strokeWidth = 2.dp)
-                    Text("Looking up every ${rule.name.trim()} card…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Looking up every " + rule.names.joinToString(" and ") + " card…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 missing.isEmpty() -> Text(if (sorted.isEmpty()) "No cards match these rules." else "You have every one. Nice.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> Text("Not collected yet · ${missing.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))

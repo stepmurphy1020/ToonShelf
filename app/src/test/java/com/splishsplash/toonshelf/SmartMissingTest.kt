@@ -28,6 +28,16 @@ class SmartMissingTest {
         assertEquals(null, m[1].second)
     }
 
+    @Test fun severalNamesAndPartOfAName() {
+        assertEquals(listOf("Scraggy", "Scrafty", "zorua"), SmartRule.splitNames("Scraggy, Scrafty_zorua ,,scraggy"))
+        val rule = SmartRule(game = CardGame.POKEMON, name = "scrag, scraf")
+        assertTrue(rule.matches(Card(game = CardGame.POKEMON, name = "Scraggy")))
+        assertTrue(rule.matches(Card(game = CardGame.POKEMON, name = "Scrafty ex")))
+        assertFalse(rule.matches(Card(game = CardGame.POKEMON, name = "Zorua")))
+        assertTrue(rule.fits(r("x", name = "Scrafty")))
+        assertTrue(rule.describe().contains("\"scrag\" or \"scraf\""))
+    }
+
     @Test fun rulesNarrowTheLookup() {
         val holo = SmartRule(game = CardGame.POKEMON, name = "Scraggy", finish = CardFinish.HOLO, minValue = 1.0)
         assertFalse(holo.fits(r("a")))
