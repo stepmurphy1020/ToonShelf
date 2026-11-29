@@ -1,6 +1,7 @@
 package com.splishsplash.toonshelf.ui.collection
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -121,7 +122,7 @@ class CardSearchViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (Long) -> Unit, onAddPicked: () -> Unit) {
+fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (Long) -> Unit, onAddPicked: () -> Unit, onPreviewCard: (CardResult) -> Unit = {}) {
     val cards by vm.cards.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -196,7 +197,7 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
                         val mine = cards.filter { it.sourceId == r.sourceId }
                         val owned = mine.filter { !it.wishlist }.sumOf { it.quantity }
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth())
+                            CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth().clickable { mine.firstOrNull { !it.wishlist }?.let { onOpenCard(it.id) } ?: onPreviewCard(r) })
                             Text(r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 listOfNotNull(r.setCode ?: r.setName, r.number?.let { "#$it" }, r.priceFor(r.finishes.first())?.let(::formatMoney)).joinToString(" · "),

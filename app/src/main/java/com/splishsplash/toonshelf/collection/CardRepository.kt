@@ -507,6 +507,22 @@ class CardRepository(
         weekly("pokedex.json", "PokéAPI", "https://pokeapi.co/api/v2/pokemon-species?limit=2000")?.let { runCatching { Pokedex.parse(it) }.getOrNull() }.orEmpty()
             .also { if (it.isNotEmpty()) Pokedex.cached = it }
 
+    /** A database card to show on the card page without it being in your collection (set before opening it). */
+    @Volatile var preview: CardResult? = null
+
+    private val evoCache = java.util.concurrent.ConcurrentHashMap<Int, List<List<DexEntry>>>()
+
+    /** The evolution line of the Pokémon on a card (PokéAPI, saved for a week). Empty when it can't tell or is offline. */
+    suspend fun evolutionLine(cardName: String): List<List<DexEntry>> = withContext(Dispatchers.IO) {
+        val dex = Pokedex.cached.ifEmpty { pokedex() }
+        val sp = Pokedex.speciesOf(cardName, Pokedex.index(dex)) ?: return@withContext emptyList()
+        evoCache[sp.number]?.let { return@withContext it }
+        val species = weekly("species-${sp.number}.json", "PokéAPI", "https://pokeapi.co/api/v2/pokemon-species/${sp.number}/") ?: return@withContext emptyList()
+        val url = runCatching { Evolutions.chainUrl(species) }.getOrNull() ?: return@withContext emptyList()
+        val chain = weekly("evo-${url.trimEnd('/').substringAfterLast('/')}.json", "PokéAPI", url) ?: return@withContext emptyList()
+        runCatching { Evolutions.line(chain, sp.number) }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) evoCache[sp.number] = it }
+    }
+
     /** A card from a set's list straight onto your wishlist (or into your collection). */
     suspend fun addFromResult(r: CardResult, wishlist: Boolean): Long {
         val card = r.toCard(r.finishes.first()).copy(wishlist = wishlist)

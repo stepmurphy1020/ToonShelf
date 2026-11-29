@@ -2,6 +2,12 @@
 
 package com.splishsplash.toonshelf.ui.detail
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.splishsplash.toonshelf.data.Series
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -138,6 +144,14 @@ class DetailViewModel(private val c: AppContainer, val id: Long) : ViewModel() {
         ShelfPlace(tab.indexOfFirst { it.id == id } + 1, tab.count { it.status == ReadStatus.COMPLETED }, tab.size)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Every season of this series on your shelf (this one included), with its shelf number. */
+    val seasons: StateFlow<List<Pair<Comic, Int>>> = c.repository.comics.map { all ->
+        val me = all.firstOrNull { it.id == id } ?: return@map emptyList()
+        val tab = all.filter { it.kind.section == me.kind.section }.sortedWith(compareBy({ it.addedAt }, { it.id }))
+        val number = tab.withIndex().associate { (i, x) -> x.id to i + 1 }
+        Series.seasonsOf(me, tab).map { it to (number[it.id] ?: 0) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val _finish = MutableStateFlow<Comic?>(null)
     val finish: StateFlow<Comic?> = _finish.asStateFlow()
 
@@ -171,10 +185,11 @@ sealed interface DetailState {
 }
 
 @Composable
-fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit) {
+fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit, onOpen: (Long) -> Unit = {}) {
     val state by vm.comic.collectAsStateWithLifecycle()
     val finish by vm.finish.collectAsStateWithLifecycle()
     val place by vm.place.collectAsStateWithLifecycle()
+    val seasons by vm.seasons.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(state) { if (state is DetailState.Missing) onBack() }
@@ -194,7 +209,7 @@ fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit
         },
     ) { pad ->
         val comic = (state as? DetailState.Loaded)?.comic ?: return@Scaffold
-        DetailBody(comic, place, vm, Modifier.padding(top = pad.calculateTopPadding()))
+        DetailBody(comic, place, seasons, vm, onOpen, Modifier.padding(top = pad.calculateTopPadding()))
     }
 
     if (confirmDelete) {
@@ -222,11 +237,10 @@ data class ShelfPlace(val number: Int, val completed: Int, val total: Int)
  * draws the pieces in its own style (see Themed.kt).
  */
 @Composable
-private fun DetailBody(comic: Comic, place: ShelfPlace?, vm: DetailViewModel, modifier: Modifier) {
+private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comic, Int>>, vm: DetailViewModel, onOpen: (Long) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     var statusMenu by remember { mutableStateOf(false) }
     var extrasDialog by remember { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableStateOf(0) }
     val statusColor = LocalStatusColors.current.of(comic.status)
     val style = LocalToonStyle.current
     val cs = MaterialTheme.colorScheme
@@ -297,62 +311,88 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, vm: DetailViewModel, mo
 
         ThemedText("Review", comic.review.ifBlank { "No review yet. Tap the pencil to write one." }, muted = comic.review.isBlank())
 
-        ThemedTabs(listOf("Overview", "Progress", "Titles", "Info"), tab) { tab = it }
-        when (tab) {
-            0 -> {
-                if (comic.kind.hasProgress) ThemedPanel {
-                    ThemedHeading("Progress", comic.progressFraction()?.let { "${(it * 100).toInt()}%" } ?: "ongoing")
-                    ThemedBar("Read", ((comic.chapter ?: 0.0) / max).toFloat(), statusColor, comic.chapter?.let(::formatNumber) ?: "0")
-                    latest?.let { ThemedBar("Latest", (it / max).toFloat(), cs.tertiary, formatNumber(it)) }
-                    ThemedBar("Score", ((comic.score ?: 0.0) / 10).toFloat(), style.scoreStar, comic.score?.let(::formatScore) ?: "–")
-                    latest?.let { ThemedBar("Behind", ((it - (comic.chapter ?: 0.0)) / it).toFloat(), cs.error, formatNumber(it - (comic.chapter ?: 0.0))) }
-                }
-                ThemedPanel(tilt = 0.6f) {
-                    ThemedHeading("Key info")
-                    KeyLine("Status", comic.status.labelFor(comic.kind))
-                    KeyLine("Type", typeLabel)
-                    comic.totalChapters?.let { KeyLine("Total", "$it ${comic.kind.unit.lowercase()}") }
-                    KeyLine("Added", df.format(Date(comic.addedAt)))
-                    KeyLine("Updated", df.format(Date(comic.updatedAt)))
-                    comic.linkedSources().takeIf { it.isNotEmpty() }?.let { s -> KeyLine("Info from", s.joinToString(" · ") { it.label }) }
-                }
+        // Progress beside the key facts.
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (comic.kind.hasProgress) ThemedPanel(Modifier.weight(1f).fillMaxHeight()) {
+                ThemedHeading("Progress", comic.progressFraction()?.let { "${(it * 100).toInt()}%" } ?: "ongoing")
+                ThemedBar("Read", ((comic.chapter ?: 0.0) / max).toFloat(), statusColor, comic.chapter?.let(::formatNumber) ?: "0")
+                latest?.let { ThemedBar("Latest", (it / max).toFloat(), cs.tertiary, formatNumber(it)) }
+                ThemedBar("Score", ((comic.score ?: 0.0) / 10).toFloat(), style.scoreStar, comic.score?.let(::formatScore) ?: "–")
+                latest?.let { ThemedBar("Behind", ((it - (comic.chapter ?: 0.0)) / it).toFloat(), cs.error, formatNumber(it - (comic.chapter ?: 0.0))) }
             }
-            1 -> ThemedPanel {
-                ThemedHeading(comic.kind.unitLong + "s")
-                if (comic.kind.hasProgress) {
-                    val ch = comic.chapter?.let(::formatNumber) ?: "–"
-                    Text("${comic.kind.unitLong} $ch" + (comic.totalChapters?.let { " of $it" } ?: ""), style = MaterialTheme.typography.titleMedium.merge(TabularNums))
-                    if (comic.extraChapters > 0) Text("+ ${comic.extraChapters} extra${if (comic.extraChapters == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    comic.progressFraction()?.let { ThemedBar("Done", it, statusColor, "${(it * 100).toInt()}%") }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemedAction("−1", main = false, key = 2, modifier = Modifier.weight(1f)) { vm.bump(-1) }
-                        ThemedAction("+1", main = true, key = 3, modifier = Modifier.weight(1f)) { vm.bump(+1) }
-                    }
-                    if (comic.kind == MediaKind.COMIC || comic.kind == MediaKind.ANIME) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemedAction("+ Extra", main = false, key = 4, modifier = Modifier.weight(1f)) { vm.addExtra() }
-                        ThemedAction("Set extras", main = false, key = 5, modifier = Modifier.weight(1f)) { extrasDialog = true }
-                    }
-                } else Text("Movies have no counter: set the status to Watched.", color = cs.onSurfaceVariant)
-            }
-            2 -> ThemedPanel {
-                ThemedHeading("Titles", "${comic.altTitles.size + 1}")
-                KeyLine("Title", comic.title)
-                comic.altTitles.forEach { KeyLine("Also", it) }
-                if (comic.genres.isNotEmpty()) {
-                    ThemedHeading("Genres")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        comic.genres.forEach { ThemedPill(it, cs.secondaryContainer, cs.onSecondaryContainer) }
-                    }
-                }
-            }
-            else -> ThemedPanel {
-                ThemedHeading("Info")
+            ThemedPanel(Modifier.weight(1f).fillMaxHeight(), tilt = 0.6f) {
+                ThemedHeading("Key info")
+                KeyLine("Status", comic.status.labelFor(comic.kind))
+                KeyLine("Type", typeLabel)
+                comic.totalChapters?.let { KeyLine("Total", "$it ${comic.kind.unit.lowercase()}") }
                 KeyLine("Added", df.format(Date(comic.addedAt)))
                 KeyLine("Updated", df.format(Date(comic.updatedAt)))
-                comic.linkedSources().forEach { s -> KeyLine(s.label, "linked") }
-                comic.link?.takeIf { it.isNotBlank() }?.let { KeyLine("Link", it) }
-                comic.releaseNote?.let { KeyLine("Latest", it) }
+                comic.altTitles.firstOrNull()?.let { KeyLine("Also", it) }
+                comic.linkedSources().takeIf { it.isNotEmpty() }?.let { s -> KeyLine("Info from", s.joinToString(" · ") { it.label }) }
             }
+        }
+
+        // The series: every season of it on your shelf, in order.
+        if (seasons.size > 1) ThemedPanel {
+            ThemedHeading(if (comic.kind.isWatch) "Seasons" else "Series", "${seasons.size} on your shelf")
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.Top) {
+                seasons.forEachIndexed { j, (s, number) ->
+                    if (j > 0) Text("→", Modifier.padding(horizontal = 6.dp).padding(top = 44.dp), color = cs.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                    val me = s.id == comic.id
+                    Column(
+                        Modifier.width(84.dp).clip(RoundedCornerShape(6.dp)).then(if (me) Modifier else Modifier.clickable { onOpen(s.id) }),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        CoverImage(
+                            s.title, s.coverUri,
+                            Modifier.fillMaxWidth().then(if (me) Modifier.border(2.dp, cs.primary, RoundedCornerShape(style.thumbRadius)) else Modifier),
+                            shape = RoundedCornerShape(style.thumbRadius), border = style.coverOutline, initialsSize = 16,
+                        )
+                        Text(s.title, style = MaterialTheme.typography.labelSmall, fontWeight = if (me) FontWeight.Bold else FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                        Text(entryNumber(number) + " · " + s.status.labelFor(s.kind), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
+        // The counter.
+        ThemedPanel {
+            ThemedHeading(comic.kind.unitLong + "s")
+            if (comic.kind.hasProgress) {
+                val ch = comic.chapter?.let(::formatNumber) ?: "–"
+                Text("${comic.kind.unitLong} $ch" + (comic.totalChapters?.let { " of $it" } ?: ""), style = MaterialTheme.typography.titleMedium.merge(TabularNums))
+                if (comic.extraChapters > 0) Text("+ ${comic.extraChapters} extra${if (comic.extraChapters == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                comic.progressFraction()?.let { ThemedBar("Done", it, statusColor, "${(it * 100).toInt()}%") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemedAction("−1", main = false, key = 2, modifier = Modifier.weight(1f)) { vm.bump(-1) }
+                    ThemedAction("+1", main = true, key = 3, modifier = Modifier.weight(1f)) { vm.bump(+1) }
+                }
+                if (comic.kind == MediaKind.COMIC || comic.kind == MediaKind.ANIME) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemedAction("+ Extra", main = false, key = 4, modifier = Modifier.weight(1f)) { vm.addExtra() }
+                    ThemedAction("Set extras", main = false, key = 5, modifier = Modifier.weight(1f)) { extrasDialog = true }
+                }
+            } else Text("Movies have no counter: set the status to Watched.", color = cs.onSurfaceVariant)
+        }
+
+        // Titles and genres.
+        ThemedPanel {
+            ThemedHeading("Titles", "${comic.altTitles.size + 1}")
+            KeyLine("Title", comic.title)
+            comic.altTitles.forEach { KeyLine("Also", it) }
+            if (comic.genres.isNotEmpty()) {
+                ThemedHeading("Genres")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    comic.genres.forEach { ThemedPill(it, cs.secondaryContainer, cs.onSecondaryContainer) }
+                }
+            }
+        }
+
+        // Links and sources.
+        if (comic.linkedSources().isNotEmpty() || !comic.link.isNullOrBlank() || comic.releaseNote != null) ThemedPanel {
+            ThemedHeading("Links")
+            comic.linkedSources().forEach { s -> KeyLine(s.label, "linked") }
+            comic.link?.takeIf { it.isNotBlank() }?.let { KeyLine("Link", it) }
+            comic.releaseNote?.let { KeyLine("Latest", it) }
         }
 
         // Actions.

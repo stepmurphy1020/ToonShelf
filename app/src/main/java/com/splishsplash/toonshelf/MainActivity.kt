@@ -22,6 +22,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
@@ -228,6 +229,21 @@ fun ToonShelfNav() {
                 onOpenBinder = { child -> nav.navigate("binder/${child ?: -1}") },
                 onAddWanted = { nav.navigate("card/edit?id=0&binder=${id ?: -1}&wish=true") },
                 onAddPicked = { nav.navigate("card/edit?id=0") },
+                onPreviewCard = { r -> c.cards.preview = r; nav.navigate("card/preview") },
+            )
+        }
+        composable("card/preview") {
+            val r = remember { c.cards.preview }
+            if (r == null) { LaunchedEffect(Unit) { nav.back() }; return@composable }
+            CardDetailScreen(
+                vm = containerViewModel("collection-preview") { CollectionViewModel(it, null) },
+                cardId = 0L,
+                onBack = { nav.back() },
+                onEdit = {},
+                onDelete = {},
+                onOpenBinder = { bid -> nav.navigate("binder/$bid") },
+                onOpenCard = { cid -> nav.navigate("card/$cid") },
+                preview = r,
             )
         }
         composable("card/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
@@ -240,6 +256,7 @@ fun ToonShelfNav() {
                 onEdit = { cid -> nav.navigate("card/edit?id=$cid") },
                 onDelete = { card -> scope.launch { c.cards.delete(card) }; nav.back() },
                 onOpenBinder = { bid -> nav.navigate("binder/$bid") },
+                onOpenCard = { cid -> nav.navigate("card/$cid") },
             )
         }
         composable(
@@ -296,6 +313,7 @@ fun ToonShelfNav() {
                 onBack = { nav.back() },
                 onOpenCard = { cid -> nav.navigate("card/$cid") },
                 onAddPicked = { nav.navigate("card/edit?id=0") },
+                onPreviewCard = { r -> c.cards.preview = r; nav.navigate("card/preview") },
             )
         }
         composable("cards/search") {
@@ -304,6 +322,7 @@ fun ToonShelfNav() {
                 onBack = { nav.back() },
                 onOpenCard = { cid -> nav.navigate("card/$cid") },
                 onAddPicked = { nav.navigate("card/edit?id=0") },
+                onPreviewCard = { r -> c.cards.preview = r; nav.navigate("card/preview") },
             )
         }
         composable("pokedex") {
@@ -374,6 +393,7 @@ fun ToonShelfNav() {
                 vm = containerViewModel("detail-$id") { DetailViewModel(it, id) },
                 onBack = { nav.back() },
                 onEdit = { nav.navigate("edit?id=$it") },
+                onOpen = { other -> nav.navigate("detail/$other") },
             )
         }
         composable(

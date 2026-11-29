@@ -191,7 +191,7 @@ fun PokedexFolderContents(binder: Binder, st: CollectionState, vm: CollectionVie
 fun SmartFolderContents(
     binder: Binder,
     owned: List<com.splishsplash.toonshelf.data.Card>, st: CollectionState, vm: CollectionViewModel,
-    onOpenCard: (Long) -> Unit, onAddPicked: () -> Unit,
+    onOpenCard: (Long) -> Unit, onAddPicked: () -> Unit, onPreviewCard: (CardResult) -> Unit = {},
     sel: CardSelection? = null,
 ) {
     val rule = SmartRule.decode(binder.rule)
@@ -262,6 +262,7 @@ fun SmartFolderContents(
             onHave = { r -> picked = null; vm.offerAdd(r); onAddPicked() },
             onWant = { r -> vm.want(r) { android.widget.Toast.makeText(context, "${r.name} is on your wishlist", android.widget.Toast.LENGTH_SHORT).show() } },
             onOpen = { card -> picked = null; onOpenCard(card.id) },
+            onInfo = { r -> picked = null; onPreviewCard(r) },
         )
     }
 }
@@ -274,6 +275,7 @@ fun SmartFolderContents(
 fun MissingCardViewer(
     cards: List<Pair<CardResult, com.splishsplash.toonshelf.data.Card?>>, start: Int,
     onDismiss: () -> Unit, onHave: (CardResult) -> Unit, onWant: (CardResult) -> Unit, onOpen: (com.splishsplash.toonshelf.data.Card) -> Unit,
+    onInfo: (CardResult) -> Unit = {},
 ) {
     if (cards.isEmpty()) return
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = start.coerceIn(0, cards.lastIndex)) { cards.size }
@@ -314,6 +316,7 @@ fun MissingCardViewer(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (wish != null) TextButton(onClick = { onOpen(wish) }) { Text("Open it") }
                         else TextButton(onClick = { onWant(r) }) { Text("Add to wishlist") }
+                        TextButton(onClick = { onInfo(r) }) { Text("Full info") }
                         Spacer(Modifier.weight(1f))
                         ToonButton(onClick = { onHave(r) }) { Text("I have it") }
                     }

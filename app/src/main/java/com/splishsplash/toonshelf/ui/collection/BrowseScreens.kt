@@ -179,7 +179,7 @@ class SetViewModel(private val c: AppContainer, val game: CardGame, val setId: S
 }
 
 @Composable
-fun SetScreen(vm: SetViewModel, onBack: () -> Unit, onOpenCard: (Long) -> Unit, onAddPicked: () -> Unit) {
+fun SetScreen(vm: SetViewModel, onBack: () -> Unit, onOpenCard: (Long) -> Unit, onAddPicked: () -> Unit, onPreviewCard: (CardResult) -> Unit = {}) {
     val set by vm.set.collectAsStateWithLifecycle()
     val list by vm.list.collectAsStateWithLifecycle()
     val cards by vm.cards.collectAsStateWithLifecycle()
@@ -219,7 +219,7 @@ fun SetScreen(vm: SetViewModel, onBack: () -> Unit, onOpenCard: (Long) -> Unit, 
                 }
             }
             items(shown, key = { it.first.sourceId }) { (r, own) ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { if (own != null) onOpenCard(own.id) else picked = r }) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { if (own != null) onOpenCard(own.id) else onPreviewCard(r) }) {
                     CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth(), greyed = own == null)
                     Text(r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(

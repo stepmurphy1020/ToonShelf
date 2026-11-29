@@ -69,6 +69,8 @@ import com.splishsplash.toonshelf.data.Binder
 import com.splishsplash.toonshelf.data.Card
 import com.splishsplash.toonshelf.data.CardFinish
 import com.splishsplash.toonshelf.data.CardGame
+import com.splishsplash.toonshelf.collection.toCard
+import kotlinx.coroutines.flow.first
 import com.splishsplash.toonshelf.data.formatMoney
 import com.splishsplash.toonshelf.ui.components.Banner
 import com.splishsplash.toonshelf.ui.components.ButtonKind
@@ -269,6 +271,26 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     /** Saves a binder's pocket arrangement (only cards that moved are written). */
     fun savePockets(pockets: List<Card?>) = viewModelScope.launch { c.cards.saveSlots(Folders.changedSlots(pockets)) }
     fun gotIt(card: Card) = viewModelScope.launch { c.cards.update(card.copy(wishlist = false)) }
+
+    // The card page: evolution line, and cards that aren't in your collection yet (from search, smart folders…).
+    suspend fun evolution(card: Card): List<List<com.splishsplash.toonshelf.collection.DexEntry>> =
+        if (card.game == CardGame.POKEMON) c.cards.evolutionLine(card.name) else emptyList()
+    val preview: com.splishsplash.toonshelf.collection.CardResult? get() = c.cards.preview
+    fun addOwned(r: com.splishsplash.toonshelf.collection.CardResult, finish: com.splishsplash.toonshelf.data.CardFinish) =
+        viewModelScope.launch { c.cards.add(r.toCard(finish)) }
+    private suspend fun binderFor(id: Long?, newName: String?): Pair<Long, String>? = when {
+        id != null -> c.cards.binders.first().firstOrNull { it.id == id }?.let { it.id to it.name }
+        !newName.isNullOrBlank() -> c.cards.addFolder(Binder(name = newName, color = (0..7).random())) to newName
+        else -> null
+    }
+    fun putInFolder(r: com.splishsplash.toonshelf.collection.CardResult, finish: com.splishsplash.toonshelf.data.CardFinish, id: Long?, newName: String?, wanted: Boolean, done: (String) -> Unit) = viewModelScope.launch {
+        val (bid, name) = binderFor(id, newName) ?: return@launch
+        c.cards.add(r.toCard(finish).copy(binderId = bid, wishlist = wanted)); done(name)
+    }
+    fun moveToFolder(card: Card, id: Long?, newName: String?, done: (String) -> Unit) = viewModelScope.launch {
+        val (bid, name) = binderFor(id, newName) ?: return@launch
+        c.cards.update(card.copy(binderId = bid, slot = null)); done(name)
+    }
     fun dismissLink() = c.cards.dismissLinkMessage()
 }
 

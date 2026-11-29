@@ -2,6 +2,11 @@
 
 package com.splishsplash.toonshelf.ui.collection
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.IntrinsicSize
+import com.splishsplash.toonshelf.ui.components.ThemedText
+import com.splishsplash.toonshelf.ui.components.ThemedAction
 import androidx.compose.ui.graphics.toArgb
 
 import android.net.Uri
@@ -167,6 +172,7 @@ fun BinderScreen(
     onOpenBinder: (Long?) -> Unit = {},
     onAddWanted: () -> Unit = {},
     onAddPicked: () -> Unit = {},
+    onPreviewCard: (CardResult) -> Unit = {},
 ) {
     val st by vm.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
@@ -218,7 +224,7 @@ fun BinderScreen(
                 binder?.kind == BinderKind.GROUP -> GroupContents(st, binder, onOpenBinder, onNewFolder = { newInGroup = true })
                 binder?.kind == BinderKind.DECK -> DeckContents(binder, st, vm, onOpenCard)
                 binder?.kind == BinderKind.POKEDEX -> PokedexFolderContents(binder, st, vm, onOpenCard)
-                binder?.kind == BinderKind.SMART -> SmartFolderContents(binder, owned = cards, st = st, vm = vm, onOpenCard = onOpenCard, onAddPicked = onAddPicked, sel = sel)
+                binder?.kind == BinderKind.SMART -> SmartFolderContents(binder, owned = cards, st = st, vm = vm, onOpenCard = onOpenCard, onAddPicked = onAddPicked, onPreviewCard = onPreviewCard, sel = sel)
                 binder?.kind == BinderKind.BINDER && showPages -> BinderPages(binder, cards + wanted, st.readOnly, vm, onOpenCard, onAddCard, onAddWanted)
                 else -> CardGrid(cards + wanted, st.readOnly, onOpenCard, onAddCard = if (binder?.kind == BinderKind.SMART || st.readOnly) null else onAddCard, sel = sel)
             }
@@ -419,28 +425,43 @@ private fun BinderPages(binder: Binder, cards: List<Card>, readOnly: Boolean, vm
 
 // ============================================================================ card detail
 
+/**
+ * A card's page, laid out like the mock's encyclopedia entry and all on one long scroll: the card
+ * and its vitals, what your copies are worth, prices and their history, the evolution line, key
+ * info, actions, set progress, then variants, marketplaces, folders, friends and notes. With
+ * [preview] it shows a database card you don't have yet, with Add / Want / Add to folder.
+ */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onDelete: (Card) -> Unit, onOpenBinder: (Long) -> Unit = {}) {
+fun CardDetailScreen(
+    vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onDelete: (Card) -> Unit,
+    onOpenBinder: (Long) -> Unit = {}, onOpenCard: (Long) -> Unit = {}, preview: CardResult? = null,
+) {
     val st by vm.state.collectAsStateWithLifecycle()
-    val card = st.cards.firstOrNull { it.id == cardId }
+    val previewCard = remember(preview) { preview?.let { it.toCard(it.finishes.first()) } }
+    val card = previewCard ?: st.cards.firstOrNull { it.id == cardId }
+    val isPreview = previewCard != null
     var confirm by remember { mutableStateOf(false) }
     var variantSheet by remember { mutableStateOf(false) }
-    var binderMenu by remember { mutableStateOf(false) }
+    var folderPick by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    // The database's full entry (variants, marketplace prices, details), and which friends own it.
-    var info by remember(cardId) { mutableStateOf<CardResult?>(null) }
-    var friendsWith by remember(cardId) { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(card?.sourceId) { card?.let { info = vm.details(it) } }
-    LaunchedEffect(card?.id) { card?.let { friendsWith = vm.friendsOwning(it) } }
-    var shownFinish by remember(cardId) { mutableStateOf<CardFinish?>(null) }
+    val context = LocalContext.current
+    fun toast(s: String) = android.widget.Toast.makeText(context, s, android.widget.Toast.LENGTH_SHORT).show()
+    // The database's full entry (variants, marketplace prices, details), which friends own it, its evolution line.
+    var info by remember(cardId, preview) { mutableStateOf(preview) }
+    var friendsWith by remember(cardId, preview) { mutableStateOf<List<String>?>(null) }
+    var evo by remember(cardId, preview) { mutableStateOf<List<List<com.splishsplash.toonshelf.collection.DexEntry>>>(emptyList()) }
+    LaunchedEffect(card?.sourceId) { card?.let { c -> vm.details(c)?.let { info = it } } }
+    LaunchedEffect(card?.name) { card?.let { friendsWith = vm.friendsOwning(it) } }
+    LaunchedEffect(card?.name) { card?.let { evo = vm.evolution(it) } }
+    var shownFinish by remember(cardId, preview) { mutableStateOf<CardFinish?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackBar("", onBack) {
-                if (!st.readOnly && card != null) {
+                if (!st.readOnly && card != null && !isPreview) {
                     IconButton(onClick = { onEdit(card.id) }) { Icon(Icons.Default.Edit, "Edit") }
                     IconButton(onClick = { confirm = true }) { Icon(Icons.Default.Delete, "Delete") }
                 }
@@ -448,22 +469,55 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
         },
     ) { pad ->
         val c = card ?: return@Scaffold
+        val cs = MaterialTheme.colorScheme
+        val skin = LocalToonStyle.current.theme
         val finish = shownFinish ?: c.finish
         val variants = (info?.finishes.orEmpty() + c.finish).distinct()
         fun ownedIn(f: CardFinish) = st.cards.filter { !it.wishlist && !it.isGraded && it.finish == f && Trades.key(it) == Trades.key(c) }.sumOf { it.quantity } +
-            (if (c.isGraded && !c.wishlist && f == c.finish) c.quantity else 0)
+            (if (!isPreview && c.isGraded && !c.wishlist && f == c.finish) c.quantity else 0)
         val owned = ownedIn(finish)
+        val ownedAny = variants.sumOf { ownedIn(it) }
+        val wanted = !isPreview && c.wishlist
+        val market = info?.priceFor(finish) ?: c.marketPrice
+        val binder = st.binders.firstOrNull { it.id == c.binderId && it.kind == BinderKind.BINDER }.takeIf { !isPreview }
+        val smart = st.binders.filter { it.kind == BinderKind.SMART && SmartRule.decode(it.rule).matches(c) }
+        val tiles = MarketLinks.tiles(c, info?.info, finish)
+        val priced = tiles.filter { it.price != null }
+        val history by remember(c.id, isPreview) {
+            if (isPreview || c.id == 0L) kotlinx.coroutines.flow.flowOf(emptyList()) else vm.priceHistory(c.id)
+        }.collectAsStateWithLifecycle(emptyList())
+
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // The card and its vitals, laid out like an encyclopedia entry.
-            val cs = MaterialTheme.colorScheme
-            val skin = LocalToonStyle.current.theme
+            // The card, its variants, and its vitals.
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(0.42f)) {
-                    CardImage(c, Modifier.fillMaxWidth(), corner = 10)
-                    if (skin == ToonTheme.SCREENTONE && owned > 0) ScoreStamp("×$owned", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
+                Column(Modifier.weight(0.42f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box {
+                        CardImage(c.name, c.game, c.imageUri ?: c.imageUrl, Modifier.fillMaxWidth(), corner = 10, greyed = ownedAny == 0)
+                        if (skin == ToonTheme.SCREENTONE && owned > 0) ScoreStamp("×$owned", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
+                    }
+                    if (variants.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        variants.take(4).forEach { f ->
+                            val on = f == finish
+                            Box(
+                                Modifier.weight(1f).aspectRatio(63f / 88f).clip(RoundedCornerShape(3.dp))
+                                    .then(if (on) Modifier.border(2.dp, cs.primary, RoundedCornerShape(3.dp)) else Modifier)
+                                    .clickable { shownFinish = f },
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                CardImage(
+                                    c.name, c.game, c.imageUri ?: c.imageUrl,
+                                    Modifier.fillMaxSize().then(if (on) Modifier else Modifier.alpha(0.55f)), corner = 3, greyed = ownedIn(f) == 0,
+                                )
+                                Text(
+                                    finishMark(f), Modifier.background(cs.surface.copy(alpha = 0.85f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
                 }
                 Column(Modifier.weight(0.58f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -475,125 +529,184 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
                         if (skin == ToonTheme.GREEN_SCREEN) BlinkingCursor()
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ThemedPill(c.game.label, gameColor(c.game), Color(0xFF1A1A1A))
-                        c.rarity?.let { ThemedPill(it, cs.secondaryContainer, cs.onSecondaryContainer) }
-                        ThemedPill(finish.label + if (variants.size > 1) " ▾" else "", cs.tertiaryContainer, cs.onTertiaryContainer) { if (variants.size > 1) variantSheet = true }
-                        if (c.isGraded) ThemedPill("${c.grader?.label} ${c.grade}", cs.primary, cs.onPrimary)
+                        val energy = info?.info?.details?.firstOrNull { it.first == "Energy" }?.second?.substringBefore(',')?.trim()
+                        if (energy != null) ThemedPill(energy, energyColor(energy), Color.White) else ThemedPill(c.game.label, gameColor(c.game), Color(0xFF1A1A1A))
+                        c.rarity?.let { ThemedPill(it, Color(0xFF4E5A6B), Color.White) }
+                        ThemedPill(finish.label + if (variants.size > 1) " ▾" else "", Color(0xFF17C8C2), Color(0xFF05302F)) { if (variants.size > 1) variantSheet = true }
+                        if (c.isGraded && !isPreview) ThemedPill("${c.grader?.label} ${c.grade}", cs.primary, cs.onPrimary)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ThemedBox("Owned", when { owned > 0 -> "×$owned"; c.wishlist -> "Wanted"; else -> "–" }, Modifier.weight(1f))
-                        ThemedBox("Market", (info?.priceFor(finish) ?: c.marketPrice)?.let(::formatMoney) ?: "–", Modifier.weight(1f))
+                        ThemedBox("Owned", when { owned > 0 -> "×$owned"; wanted -> "Wanted"; else -> "–" }, Modifier.weight(1f))
+                        ThemedBox("Market", market?.let(::formatMoney) ?: "–", Modifier.weight(1f))
                     }
                 }
             }
 
-            // Variant and copies.
-            ToonCard(onClick = { if (variants.size > 1) variantSheet = true }) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(finishMark(finish), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Variant", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(finish.label, style = MaterialTheme.typography.titleMedium)
-                    }
-                    if (variants.size > 1) Text("${variants.size} variants ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            // What your copies are worth.
+            ThemedText("Value", valueLine(owned, wanted, market, c.purchasePrice.takeIf { !isPreview }, c.priceAtAdd.takeIf { !isPreview }), muted = owned == 0)
+
+            // Prices beside their history.
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (priced.isNotEmpty()) ThemedPanel(Modifier.weight(1f).fillMaxHeight()) {
+                    ThemedHeading("Prices", finish.label)
+                    val top = priced.maxOf { it.price!! }.takeIf { it > 0 } ?: 1.0
+                    val colors = listOf(Color(0xFF17C8C2), Color(0xFF2F80ED), Color(0xFFF4B400), Color(0xFF7C6CF0), cs.onSurfaceVariant)
+                    priced.forEachIndexed { i, m -> ThemedBar(m.market, (m.price!! / top).toFloat(), colors[i % colors.size], shortMoney(m.currency, m.price)) }
                 }
-            }
-            if (!st.readOnly) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                ToonButton(onClick = {
-                    scope.launch { if (!vm.changeCopies(c, finish, -1, info)) confirm = true }
-                }, kind = ButtonKind.OUTLINED, enabled = owned > 0, modifier = Modifier.width(64.dp)) { Text("−") }
-                ToonCard(Modifier.weight(1f)) {
-                    Text(
-                        when { owned > 0 -> "$owned owned"; c.wishlist && finish == c.finish -> "Wanted"; else -> "Not owned" },
-                        Modifier.fillMaxWidth().padding(vertical = 13.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium,
+                ThemedPanel(Modifier.weight(1f).fillMaxHeight()) {
+                    ThemedHeading("Price history", if (history.size >= 2) "${history.size} days" else null)
+                    PriceChart(
+                        history.map { it.day to it.price }, Modifier.fillMaxWidth(), height = 56.dp,
+                        emptyText = if (isPreview) "Add it to start tracking its price." else "Fills in day by day as prices update.",
                     )
+                    if (history.size >= 2) {
+                        val d = history.last().price - history.first().price
+                        Text(
+                            (if (d >= 0) "+" else "−") + formatMoney(kotlin.math.abs(d)) + " since tracking began",
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = cs.onSurfaceVariant,
+                        )
+                    }
                 }
-                ToonButton(onClick = { scope.launch { vm.changeCopies(c, finish, +1, info) } }, modifier = Modifier.width(64.dp)) { Text("+") }
             }
 
-            // Prices: the databases' prices for this variant, then links to search the marketplaces.
-            val tiles = MarketLinks.tiles(c, info?.info, finish)
-            val priced = tiles.filter { it.price != null }
-            if (priced.isNotEmpty()) ThemedPanel {
-                ThemedHeading("Prices", finish.label)
-                val top = priced.maxOf { it.price!! }.takeIf { it > 0 } ?: 1.0
-                val colors = listOf(cs.tertiary, cs.primary, cs.secondary, cs.error, cs.onSurfaceVariant)
-                priced.forEachIndexed { i, m ->
-                    ThemedBar(m.market, (m.price!! / top).toFloat(), colors[i % colors.size],
-                        if (m.currency == "$") formatMoney(m.price) else m.currency + String.format(java.util.Locale.US, "%,.2f", m.price))
+            // The Pokémon's evolution line: your cards of each stage in colour, the rest greyed.
+            if (evo.isNotEmpty()) {
+                val dex = com.splishsplash.toonshelf.collection.Pokedex
+                val caught = remember(st.cards, evo) { dex.caught(st.cards, dex.cached) }
+                val me = remember(c.name, evo) { dex.speciesOf(c.name, dex.index(dex.cached))?.number }
+                val all = evo.flatten()
+                ThemedPanel {
+                    ThemedHeading("Evolution line", if (all.size > 1) "you own ${all.count { caught.containsKey(it.number) }} of ${all.size}" else "doesn't evolve")
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        evo.forEachIndexed { si, stage ->
+                            stage.forEachIndexed { j, e ->
+                                if (si > 0 || j > 0) Text(if (j == 0) "→" else "/", Modifier.padding(horizontal = 6.dp), color = cs.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                                EvolutionStage(e, caught[e.number]?.firstOrNull(), current = e.number == me, onOpen = onOpenCard)
+                            }
+                        }
+                    }
                 }
             }
+
+            // Key info: the database's details, then yours.
+            ThemedPanel(tilt = 0.6f) {
+                ThemedHeading("Key info")
+                info?.info?.details?.forEach { (k, v) -> InfoLine(k, v) } ?: run {
+                    InfoLine("Number", c.number?.let { n -> c.setTotal?.let { "$n/$it" } ?: n })
+                    InfoLine("Rarity", c.rarity)
+                }
+                InfoLine("Set", c.setName)
+                InfoLine("Game", c.game.label)
+                if (!isPreview) {
+                    InfoLine("Finish", c.finish.label)
+                    InfoLine("Condition", c.condition?.label)
+                    InfoLine("Language", c.language)
+                    if (c.isGraded) InfoLine("Graded", "${c.grader?.label} ${c.grade}")
+                    InfoLine("Cert number", c.certNumber)
+                    InfoLine("Player", c.subject)
+                    InfoLine("Team", c.team)
+                    InfoLine("Year", c.year)
+                    InfoLine("Folders", (listOfNotNull(binder?.name) + smart.map { it.name + " (smart)" }).joinToString(" · ").ifEmpty { "None yet" })
+                }
+                if (info == null && c.sourceId != null) Text("More details load when you're online.", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            }
+
+            // Actions.
+            if (!st.readOnly) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemedAction("+1 Copy", main = true, key = 6, modifier = Modifier.weight(1f)) {
+                        val mine = if (isPreview) st.cards.firstOrNull { !it.wishlist && Trades.key(it) == Trades.key(c) } else c
+                        if (mine == null) { vm.addOwned(info ?: preview!!, finish); toast("Added ${c.name} to your collection") }
+                        else scope.launch { vm.changeCopies(mine, finish, +1, info) }
+                    }
+                    when {
+                        wanted -> ThemedAction("✓ I got it", main = false, key = 7, modifier = Modifier.weight(1f)) { vm.gotIt(c) }
+                        isPreview && ownedAny == 0 -> ThemedAction("★ Wishlist", main = false, key = 7, modifier = Modifier.weight(1f)) {
+                            vm.want(info ?: preview!!) { toast("${c.name} is on your wishlist") }
+                        }
+                        else -> ThemedAction("−1 Copy", main = false, key = 7, modifier = Modifier.weight(1f), enabled = owned > 0 && !isPreview) {
+                            scope.launch { if (!vm.changeCopies(c, finish, -1, info)) confirm = true }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemedAction("▦ Add to folder", main = false, key = 8, modifier = Modifier.weight(1f)) { folderPick = true }
+                    ThemedAction(
+                        if (c.forTrade && !isPreview) "⇄ For trade ✓" else "⇄ Trade", main = false, key = 9, modifier = Modifier.weight(1f),
+                        enabled = !isPreview && !c.wishlist,
+                    ) { vm.setTrade(c, !c.forTrade) }
+                }
+            }
+
+            // How much of its set you have.
+            c.setTotal?.takeIf { it > 0 && c.setName != null }?.let { total ->
+                val have = st.cards.filter { !it.wishlist && it.game == c.game && it.setName == c.setName }.mapNotNull { it.number?.lowercase() }.distinct().size
+                ThemedPanel {
+                    ThemedHeading("Set progress", "$have of $total · ${c.setName}")
+                    ThemedBar("Set", have.toFloat() / total, cs.primary, "${(have * 100 / total).coerceAtMost(100)}%")
+                }
+            }
+
+            // Variants.
+            if (variants.size > 1) {
+                SectionLabel("Variants")
+                variants.forEach { f -> VariantRow(f, f == finish, ownedIn(f), info?.priceFor(f)) { shownFinish = f } }
+            }
+
+            // Marketplaces.
             SectionLabel("Marketplaces")
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(tiles) { m -> MarketTile(m) { m.url?.let { u -> runCatching { uri.openUri(u) } } } }
             }
             Text(
                 "Market estimates from the card databases. Tiles without a price open a search; eBay shows sold listings.",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
             )
 
-            // Your value.
-            ToonCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (c.wishlist) "On the wishlist" else "Your copy", style = MaterialTheme.typography.titleSmall)
-                    if (c.wishlist && !st.readOnly) ToonButton(onClick = { vm.gotIt(c) }, small = true, modifier = Modifier.fillMaxWidth()) {
-                        Text("I got it: add it to my collection")
+            // Your copy: value, and price alerts.
+            if (!isPreview) {
+                ToonCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(if (c.wishlist) "On the wishlist" else "Your copy", style = MaterialTheme.typography.titleSmall)
+                        c.marketPrice?.let { ValueRow("Market price (each)", formatMoney(it)) }
+                        c.manualValue?.let { ValueRow("Your value (each)", formatMoney(it)) }
+                        if (c.quantity > 1) ValueRow("Copies", "×${c.quantity}")
+                        if (!c.wishlist) ValueRow("Total", formatMoney(c.totalValue))
+                        c.purchasePrice?.let { ValueRow("Paid (each)", formatMoney(it)) }
+                        c.priceUpdatedAt?.let {
+                            Text("Price updated " + DateUtils.getRelativeTimeSpanString(it), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        }
+                        if (c.isGraded && c.manualValue == null) Text(
+                            "Market prices are for raw (ungraded) copies. Set \"Your value\" for this slab.",
+                            style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+                        )
                     }
-                    @Composable fun line(label: String, value: String) = Row {
-                        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(value, style = MaterialTheme.typography.bodyMedium.merge(TabularNums), fontWeight = FontWeight.SemiBold)
-                    }
-                    c.marketPrice?.let { line("Market price (each)", formatMoney(it)) }
-                    c.manualValue?.let { line("Your value (each)", formatMoney(it)) }
-                    if (c.quantity > 1) line("Copies", "×${c.quantity}")
-                    if (!c.wishlist) line("Total", formatMoney(c.totalValue))
-                    c.purchasePrice?.let { line("Paid (each)", formatMoney(it)) }
-                    if (c.marketPrice != null && c.priceAtAdd != null && c.marketPrice != c.priceAtAdd) {
-                        val d = (c.marketPrice - c.priceAtAdd) * c.quantity
-                        line("Since added", (if (d > 0) "+" else "−") + formatMoney(kotlin.math.abs(d)))
-                    }
-                    c.priceUpdatedAt?.let {
-                        Text("Price updated " + DateUtils.getRelativeTimeSpanString(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (c.isGraded && c.manualValue == null) Text(
-                        "Market prices are for raw (ungraded) copies. Set \"Your value\" for this slab.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
+                if (!st.readOnly) PricePanel(vm, c)
             }
-            if (!st.readOnly) PricePanel(vm, c)
 
-            // Folders: its binder, and the smart folders it shows up in.
+            // Folders: its binder, the smart folders it shows up in, decks.
             SectionLabel("Folders")
-            val binder = st.binders.firstOrNull { it.id == c.binderId && it.kind == BinderKind.BINDER }
-            val smart = st.binders.filter { it.kind == BinderKind.SMART && SmartRule.decode(it.rule).matches(c) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 binder?.let { Tag(it.name, BinderColors[it.color.mod(BinderColors.size)].copy(alpha = 0.3f)) }
-                smart.forEach { Tag("${it.name} (smart)", MaterialTheme.colorScheme.surfaceVariant) }
-                if (binder == null && smart.isEmpty()) Text("Not in any folder yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                smart.forEach { Tag("${it.name} (smart)", cs.surfaceVariant) }
+                if (binder == null && smart.isEmpty()) Text("Not in any folder yet.", color = cs.onSurfaceVariant)
             }
             if (!st.readOnly) {
                 val base = com.splishsplash.toonshelf.collection.CardNames.baseName(c.name)
                 TextButton(onClick = { vm.smartFolderFor(c.game, base, onOpenBinder) }) { Text("Smart folder of every $base card") }
             }
-            val decks = st.binders.filter { it.kind == BinderKind.DECK }
-            val inDecks = decks.filter { d -> DeckList.decode(d.rule).let { l -> l.cards.any { e -> l.ownedRows(e, listOf(c.copy(wishlist = false))).isNotEmpty() } } }
-            if (inDecks.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                inDecks.forEach { Tag("${it.name} (deck)", MaterialTheme.colorScheme.surfaceVariant) }
-            }
-            if (!st.readOnly && decks.isNotEmpty()) Box {
-                var deckMenu by remember { mutableStateOf(false) }
-                ToonButton(onClick = { deckMenu = true }, kind = ButtonKind.OUTLINED, small = true) { Text("+ Add to a deck") }
-                DropdownMenu(expanded = deckMenu, onDismissRequest = { deckMenu = false }) {
-                    decks.forEach { d -> DropdownMenuItem(text = { Text(d.name) }, onClick = { deckMenu = false; vm.addToDeck(d, c) }) }
+            if (!isPreview) {
+                val decks = st.binders.filter { it.kind == BinderKind.DECK }
+                val inDecks = decks.filter { d -> DeckList.decode(d.rule).let { l -> l.cards.any { e -> l.ownedRows(e, listOf(c.copy(wishlist = false))).isNotEmpty() } } }
+                if (inDecks.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    inDecks.forEach { Tag("${it.name} (deck)", cs.surfaceVariant) }
                 }
-            }
-            if (!st.readOnly) Box {
-                ToonButton(onClick = { binderMenu = true }, kind = ButtonKind.OUTLINED, small = true) { Text(if (binder == null) "+ Add to a binder" else "Move to another binder") }
-                DropdownMenu(expanded = binderMenu, onDismissRequest = { binderMenu = false }) {
-                    if (binder != null) DropdownMenuItem(text = { Text("Take it out of ${binder.name}") }, onClick = { binderMenu = false; vm.moveToBinder(c, null) })
-                    st.binders.filter { it.kind == BinderKind.BINDER && it.id != c.binderId }.forEach { b ->
-                        DropdownMenuItem(text = { Text(b.name) }, onClick = { binderMenu = false; vm.moveToBinder(c, b.id) })
+                if (!st.readOnly && decks.isNotEmpty()) Box {
+                    var deckMenu by remember { mutableStateOf(false) }
+                    ToonButton(onClick = { deckMenu = true }, kind = ButtonKind.OUTLINED, small = true) { Text("+ Add to a deck") }
+                    DropdownMenu(expanded = deckMenu, onDismissRequest = { deckMenu = false }) {
+                        decks.forEach { d -> DropdownMenuItem(text = { Text(d.name) }, onClick = { deckMenu = false; vm.addToDeck(d, c) }) }
                     }
                 }
             }
@@ -604,72 +717,39 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
                 Text(
                     when {
                         friendsWith == null -> "Checking your friends' shelves…"
-                        friendsWith!!.isEmpty() -> "A rare find: none of your friends own this card."
+                        friendsWith!!.isEmpty() -> "None of your friends own this card."
                         else -> "Owned by " + friendsWith!!.joinToString(", ")
                     },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = cs.onSurfaceVariant,
                 )
             }
 
             // Notes.
-            SectionLabel("Notes")
-            Text(c.notes.ifBlank { "No notes." }, color = if (c.notes.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-            if (!st.readOnly) TextButton(onClick = { onEdit(c.id) }, contentPadding = PaddingValues(0.dp)) { Text(if (c.notes.isBlank()) "+ Add a note" else "Edit note") }
-
-            // Details: the database's, then yours.
-            SectionLabel("Details")
-            ToonCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    @Composable fun line(label: String, value: String?) = value?.takeIf { it.isNotBlank() }?.let {
-                        Row {
-                            Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(it, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                        }
-                    }
-                    line("Game", c.game.label)
-                    line("Set", c.setName)
-                    info?.info?.details?.forEach { (k, v) -> line(k, v) } ?: run {
-                        line("Number", c.number)
-                        line("Rarity", c.rarity)
-                    }
-                    line("Finish", c.finish.label)
-                    line("Condition", c.condition?.label)
-                    line("Language", c.language)
-                    if (c.isGraded) line("Graded", "${c.grader?.label} ${c.grade}")
-                    line("Cert number", c.certNumber)
-                    line("Player / character", c.subject)
-                    line("Team", c.team)
-                    line("Year", c.year)
-                    if (info == null && c.sourceId != null) Text(
-                        "More details load when you're online.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            if (!isPreview) {
+                SectionLabel("Notes")
+                Text(c.notes.ifBlank { "No notes." }, color = if (c.notes.isBlank()) cs.onSurfaceVariant else cs.onSurface)
+                if (!st.readOnly) TextButton(onClick = { onEdit(c.id) }, contentPadding = PaddingValues(0.dp)) { Text(if (c.notes.isBlank()) "+ Add a note" else "Edit note") }
             }
         }
 
         if (variantSheet) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { variantSheet = false }) {
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Variants", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                variants.forEach { f ->
-                    ToonCard(onClick = { shownFinish = f; variantSheet = false }) {
-                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(finishMark(f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(f.label, style = MaterialTheme.typography.titleMedium)
-                                val n = ownedIn(f)
-                                Text(if (n > 0) "$n owned" else "Not owned", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            info?.priceFor(f)?.let { Text(formatMoney(it), style = MaterialTheme.typography.titleSmall.merge(TabularNums)) }
-                        }
-                    }
-                }
-                Text(
-                    "Pick a variant to see its prices and how many you own. + and − add or remove copies of the variant shown.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                variants.forEach { f -> VariantRow(f, f == finish, ownedIn(f), info?.priceFor(f)) { shownFinish = f; variantSheet = false } }
             }
         }
+
+        if (folderPick) FolderPickerDialog(
+            title = if (isPreview) "Add ${c.name} to…" else "Move ${c.name} to…",
+            binders = st.binders.filter { it.kind == BinderKind.BINDER },
+            askHave = isPreview && ownedAny == 0,
+            onDismiss = { folderPick = false },
+            onPick = { id, newName, want ->
+                folderPick = false
+                if (isPreview) vm.putInFolder(info ?: preview!!, finish, id, newName, want) { toast("Added to $it") }
+                else vm.moveToFolder(c, id, newName) { toast("Moved to $it") }
+            },
+        )
     }
     if (confirm && card != null) AlertDialog(
         onDismissRequest = { confirm = false },
@@ -678,6 +758,102 @@ fun CardDetailScreen(vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, 
         confirmButton = { ToonButton(onClick = { confirm = false; onDelete(card) }, small = true) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
     )
+}
+
+/** "Your 2 copies are worth $24.80. You paid $0.20; that's up $24.60 since you added them." */
+internal fun valueLine(owned: Int, wanted: Boolean, market: Double?, paidEach: Double?, atAdd: Double?): String {
+    if (owned == 0) return if (wanted) "On your wishlist, greyed out until you get it." else
+        "Not in your collection yet" + (market?.let { ". It goes for about ${formatMoney(it)}." } ?: ".")
+    val them = if (owned == 1) "it" else "them"
+    val head = if (owned == 1) "Your copy is" else "Your $owned copies are"
+    if (market == null) return "$head in your collection. No market price yet."
+    val total = market * owned
+    val tail = when {
+        paidEach != null -> {
+            val d = total - paidEach * owned
+            " You paid ${formatMoney(paidEach * owned)}; that's ${if (d >= 0) "up" else "down"} ${formatMoney(kotlin.math.abs(d))}."
+        }
+        atAdd != null && atAdd != market -> {
+            val d = (market - atAdd) * owned
+            " That's ${if (d >= 0) "up" else "down"} ${formatMoney(kotlin.math.abs(d))} since you added $them."
+        }
+        else -> ""
+    }
+    return "$head worth ${formatMoney(total)}.$tail"
+}
+
+private fun shortMoney(currency: String, v: Double) =
+    currency + if (v < 10) String.format(java.util.Locale.US, "%.2f", v) else String.format(java.util.Locale.US, "%,.0f", v)
+
+/** Pokémon energy types, coloured like the cards. */
+private fun energyColor(type: String) = when (type.lowercase()) {
+    "fire" -> Color(0xFFE2283A)
+    "water" -> Color(0xFF2F80ED)
+    "grass" -> Color(0xFF2EA84F)
+    "lightning" -> Color(0xFFD9A400)
+    "psychic" -> Color(0xFF9B59B6)
+    "fighting" -> Color(0xFFB5562B)
+    "darkness" -> Color(0xFF4B3F72)
+    "metal" -> Color(0xFF7D8B99)
+    "dragon" -> Color(0xFFA6862A)
+    "fairy" -> Color(0xFFD9679F)
+    else -> Color(0xFF8A8A8A)
+}
+
+@Composable
+private fun ValueRow(label: String, value: String) = Row {
+    Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, style = MaterialTheme.typography.bodyMedium.merge(TabularNums), fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun VariantRow(f: CardFinish, shown: Boolean, owned: Int, price: Double?, onClick: () -> Unit) {
+    ToonCard(onClick = onClick) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(finishMark(f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
+            Column(Modifier.weight(1f)) {
+                Text(f.label + if (shown) "  ·  shown" else "", style = MaterialTheme.typography.titleSmall)
+                Text(if (owned > 0) "$owned owned" else "Not owned", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            price?.let { Text(formatMoney(it), style = MaterialTheme.typography.titleSmall.merge(TabularNums)) }
+        }
+    }
+}
+
+/** One "label  value" line in the key-info panel; skipped when there's no value. */
+@Composable
+private fun InfoLine(label: String, value: String?) {
+    val v = value?.takeIf { it.isNotBlank() } ?: return
+    val terminal = LocalToonStyle.current.theme == ToonTheme.GREEN_SCREEN
+    Row(Modifier.padding(vertical = 1.dp)) {
+        Text(if (terminal) label.uppercase() else label, Modifier.width(96.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(v, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** One Pokémon in the evolution line: your card of it, or its artwork greyed when you have none. */
+@Composable
+private fun EvolutionStage(e: com.splishsplash.toonshelf.collection.DexEntry, mine: Card?, current: Boolean, onOpen: (Long) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier.width(78.dp).then(if (mine != null) Modifier.clickable { onOpen(mine.id) } else Modifier),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val shape = RoundedCornerShape(5.dp)
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(63f / 88f).clip(shape).background(cs.surfaceVariant)
+                .then(if (current) Modifier.border(2.dp, cs.primary, shape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (mine != null) CardImage(mine, Modifier.fillMaxSize(), corner = 5)
+            else coil3.compose.AsyncImage(
+                model = com.splishsplash.toonshelf.collection.Evolutions.artwork(e.number), contentDescription = e.name,
+                modifier = Modifier.fillMaxSize().padding(6.dp).alpha(0.6f),
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }),
+            )
+        }
+        Text(e.name, style = MaterialTheme.typography.labelSmall, fontWeight = if (current) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** "N", "H", "R★"… the short mark shown next to a variant. */
