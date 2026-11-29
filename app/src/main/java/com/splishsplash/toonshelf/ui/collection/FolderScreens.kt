@@ -235,7 +235,7 @@ fun SmartFolderContents(
             }
         } else if (sorted.isEmpty()) item(span = { GridItemSpan(3) }) {
             Text(
-                "None of your cards match yet." + if (!rule.wishlist && !st.readOnly) " Pick a game and a card name in the rules to see the ones you're missing too." else "",
+                "None of your cards match yet." + if (!rule.wishlist && !st.readOnly) " Fill in a card name in the rules to see the ones you're missing too." else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

@@ -31,8 +31,8 @@ data class SmartRule(
     /** Also show the printings you don't have yet (greyed), from the card database. */
     val showMissing: Boolean = true,
 ) {
-    /** The card database can fill in what you're missing: needs a game with a database and a card name. */
-    val looksUpMissing: Boolean get() = showMissing && !wishlist && game?.hasDatabase == true && name.isNotBlank()
+    /** The card database can fill in what you're missing: needs a card name (and, if a game is picked, one with a database). */
+    val looksUpMissing: Boolean get() = showMissing && !wishlist && name.isNotBlank() && (game == null || game.hasDatabase)
 
     /** Whether a database printing fits the rules (the ones a printing can be checked against). */
     fun fits(r: CardResult): Boolean {

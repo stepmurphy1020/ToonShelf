@@ -229,12 +229,20 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     /** A smart folder's database lookup, kept for this session so reopening the folder is instant. */
     fun cachedMissing(rule: SmartRule): List<com.splishsplash.toonshelf.collection.CardResult>? = missingCache[missingKey(rule)]
     suspend fun lookUpMissing(rule: SmartRule): Result<List<com.splishsplash.toonshelf.collection.CardResult>> {
-        val game = rule.game ?: return Result.success(emptyList())
-        return runCatching { c.cards.search(game, rule.name.trim()) }
-            .onSuccess { missingCache[missingKey(rule)] = it }
-            .recoverCatching { e -> throw java.io.IOException(if (e is java.io.IOException) com.splishsplash.toonshelf.online.Http.explain(e, game.label + " lookup") else "Lookup failed.") }
+        // Any game: look the name up in each game you collect that has a database.
+        val games = rule.game?.let { listOf(it) } ?: c.prefs.gamesShown().filter { it.hasDatabase }
+        val found = games.map { g -> g to runCatching { c.cards.search(g, rule.name.trim()) } }
+        val ok = found.filter { it.second.isSuccess }
+        if (ok.isEmpty()) {
+            val (g, r) = found.firstOrNull() ?: return Result.success(emptyList())
+            val e = r.exceptionOrNull()
+            return Result.failure(java.io.IOException(if (e is java.io.IOException) com.splishsplash.toonshelf.online.Http.explain(e, g.label + " lookup") else "Lookup failed."))
+        }
+        val all = ok.flatMap { it.second.getOrThrow() }
+        missingCache[missingKey(rule)] = all
+        return Result.success(all)
     }
-    private fun missingKey(rule: SmartRule) = rule.game?.name + "|" + rule.name.trim().lowercase()
+    private fun missingKey(rule: SmartRule) = (rule.game?.name ?: c.prefs.gamesShown().joinToString(",")) + "|" + rule.name.trim().lowercase()
     /** Opens the Add card form on this printing (the caller navigates). */
     fun offerAdd(r: com.splishsplash.toonshelf.collection.CardResult) = c.cards.offerScan(com.splishsplash.toonshelf.collection.PendingScan.Pick(r))
     fun want(r: com.splishsplash.toonshelf.collection.CardResult, done: () -> Unit) = viewModelScope.launch { c.cards.addFromResult(r, wishlist = true); done() }
@@ -971,8 +979,12 @@ private fun SmartRuleFields(
         Column(Modifier.weight(1f)) {
             Text("Show cards I don't have yet", style = MaterialTheme.typography.bodyMedium)
             Text(
-                if (rule.game?.hasDatabase == true && rule.name.isNotBlank()) "Greyed out, looked up in the ${rule.game.label} card database."
-                else "Greyed out, from the card database. Pick a game and fill in a name to use this.",
+                when {
+                    rule.name.isBlank() -> "Greyed out, from the card database. Fill in a name to use this."
+                    rule.game == null -> "Greyed out, looked up in the card databases for your games."
+                    rule.game.hasDatabase -> "Greyed out, looked up in the ${rule.game.label} card database."
+                    else -> "${rule.game.label} has no card database, so this only shows cards you've added."
+                },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

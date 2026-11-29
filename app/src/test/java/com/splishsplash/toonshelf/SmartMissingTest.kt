@@ -33,7 +33,8 @@ class SmartMissingTest {
         assertFalse(holo.fits(r("a")))
         assertTrue(holo.fits(r("b", finish = CardFinish.HOLO, price = 3.0)))
         // Needs a game with a database and a name; can be switched off; survives a save.
-        assertFalse(SmartRule(name = "Scraggy").looksUpMissing)
+        assertTrue(SmartRule(name = "Scraggy").looksUpMissing)
+        assertFalse(SmartRule(game = CardGame.NARUTO, name = "Naruto").looksUpMissing)
         assertFalse(SmartRule(game = CardGame.POKEMON).looksUpMissing)
         val off = SmartRule(game = CardGame.POKEMON, name = "Scraggy", showMissing = false)
         assertFalse(SmartRule.decode(off.encode()).looksUpMissing)
