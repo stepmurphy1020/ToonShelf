@@ -683,17 +683,10 @@ private fun MangaDexImport(vm: SettingsViewModel) {
                 "Secret here. Your password is only sent to MangaDex to sign in and is never saved.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedTextField(clientId, { clientId = it.trim() }, label = { Text("Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(
-            secret, { secret = it.trim() }, label = { Text("Client secret") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-        )
+        SecretField(clientId, { clientId = it.trim() }, "Client ID")
+        SecretField(secret, { secret = it.trim() }, "Client secret")
         OutlinedTextField(user, { user = it.trim() }, label = { Text("MangaDex username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(
-            password, { password = it }, label = { Text("MangaDex password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
-        )
+        SecretField(password, { password = it }, "MangaDex password", password = true)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Include the last chapter you read", style = MaterialTheme.typography.bodyMedium)
@@ -711,6 +704,45 @@ private fun MangaDexImport(vm: SettingsViewModel) {
     }
 }
 
+/**
+ * A box for a key, secret or password: shown as dots until you tap the eye, so it isn't on screen
+ * for anyone looking over your shoulder (or in a screenshot). Tap again to hide it.
+ */
+@Composable
+internal fun SecretField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    isError: Boolean = false,
+    supportingText: (@Composable () -> Unit)? = null,
+    password: Boolean = false,
+    extra: @Composable () -> Unit = {},
+) {
+    var shown by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value, onValueChange = onValueChange, label = { Text(label) }, singleLine = true,
+        isError = isError, supportingText = supportingText, modifier = modifier,
+        visualTransformation = if (shown) androidx.compose.ui.text.input.VisualTransformation.None
+        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = if (password) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.Ascii,
+            autoCorrectEnabled = false,
+        ),
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                extra()
+                if (value.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { shown = !shown }) {
+                    androidx.compose.material3.Icon(
+                        if (shown) com.splishsplash.toonshelf.ui.components.ShelfIcons.Hide else com.splishsplash.toonshelf.ui.components.ShelfIcons.Show,
+                        if (shown) "Hide $label" else "Show $label",
+                    )
+                }
+            }
+        },
+    )
+}
+
 /** A key / Client ID box with its own Save button and a line on where to get one. */
 @Composable
 private fun KeyField(
@@ -723,15 +755,12 @@ private fun KeyField(
 ) {
     var text by remember(saved) { mutableStateOf(saved.orEmpty()) }
     val warning = text.takeIf { it.isNotBlank() }?.let(check)
-    OutlinedTextField(
-        value = text,
-        onValueChange = { text = it.trim() },
-        label = { Text(label) },
-        singleLine = true,
+    SecretField(
+        text, { text = it.trim() }, label,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         isError = warning != null,
         supportingText = warning?.let { w -> { Text(w) } },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        trailingIcon = { if (text != saved.orEmpty()) TextButton(onClick = { onSave(text) }) { Text("Save") } },
+        extra = { if (text != saved.orEmpty()) TextButton(onClick = { onSave(text) }) { Text("Save") } },
     )
     Tip(
         help,

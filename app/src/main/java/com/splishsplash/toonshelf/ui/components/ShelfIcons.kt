@@ -66,6 +66,11 @@ object ShelfIcons {
         "Profile", filled, listOf(RING), listOf(RING, "M9 10A3 3 0 1 0 15 10A3 3 0 1 0 9 10Z", "M6.4 18.4C7.6 16.4 9.6 15.3 12 15.3S16.4 16.4 17.6 18.4"),
     )
     val Profile = person(false)
+
+    // An eye: show a hidden key or password; crossed out: hide it again.
+    private val eye = listOf("M2.5 12C4.6 7.8 8 5.5 12 5.5S19.4 7.8 21.5 12C19.4 16.2 16 18.5 12 18.5S4.6 16.2 2.5 12Z", "M12 9A3 3 0 1 1 12 15A3 3 0 1 1 12 9Z")
+    val Show = icon("Show", false, emptyList(), eye)
+    val Hide = icon("Hide", false, emptyList(), eye + "M4 4L20 20")
     val ProfileSelected = person(true)
 
     // Quick actions.
