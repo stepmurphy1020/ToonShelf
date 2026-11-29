@@ -198,6 +198,8 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     suspend fun details(card: Card): CardResult? = c.cards.details(card)
+    /** Your own cards only: a small picture is swapped for TCGplayer's sharp scan. */
+    suspend fun sharperImage(card: Card): Card? = if (ownerId == null && card.id != 0L) c.cards.sharperImage(card) else null
     /** false when the last copy of [page] itself would be removed (the screen confirms first). */
     suspend fun changeCopies(page: Card, finish: CardFinish, delta: Int, info: CardResult?): Boolean =
         c.cards.changeCopies(page, state.value.cards, finish, delta, info)

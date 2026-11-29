@@ -448,6 +448,7 @@ fun CardDetailScreen(
     var friendsWith by remember(cardId, preview) { mutableStateOf<List<String>?>(null) }
     var evo by remember(cardId, preview) { mutableStateOf<List<List<com.splishsplash.toonshelf.collection.DexEntry>>>(emptyList()) }
     LaunchedEffect(card?.sourceId) { card?.let { c -> vm.details(c)?.let { info = it } } }
+    LaunchedEffect(card?.id) { card?.takeIf { !isPreview }?.let { vm.sharperImage(it) } }
     LaunchedEffect(card?.name) { card?.let { friendsWith = vm.friendsOwning(it) } }
     LaunchedEffect(card?.name) { card?.let { evo = vm.evolution(it) } }
     var shownFinish by remember(cardId, preview) { mutableStateOf<CardFinish?>(null) }

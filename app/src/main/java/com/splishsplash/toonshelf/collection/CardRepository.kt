@@ -151,6 +151,21 @@ class CardRepository(
         return id
     }
 
+    /** [c] with TCGplayer's sharp scan when its own picture is missing or small (Pokémon only). */
+    private suspend fun sharpen(c: Card): Card {
+        if (!TcgCsv.wantsSharperImage(c)) return c
+        val product = withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c.setName, c.number, c.name) }.getOrNull() } ?: return c
+        return TcgCsv.withImage(c, product)
+    }
+
+    /** Swaps a card's small picture for TCGplayer's sharp scan, if it has one. Returns the updated card, or null when nothing changed. */
+    suspend fun sharperImage(card: Card): Card? {
+        val better = sharpen(card)
+        if (better.imageUrl == card.imageUrl) return null
+        update(better)
+        return better
+    }
+
     suspend fun update(card: Card) {
         val old = dao.get(card.id)
         dao.update(card.copy(updatedAt = System.currentTimeMillis()))
@@ -367,7 +382,7 @@ class CardRepository(
                     ?: (if (game == CardGame.POKEMON) withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c.setName, c.number, c.name) }.getOrNull() }
                         ?.let { TcgCsv.priceFor(it.prices, c.finish) } else null)
                     ?: continue
-                if (r == null) { updated += c.copy(marketPrice = p, priceUpdatedAt = now); continue }
+                if (r == null) { updated += c.copy(marketPrice = p, priceUpdatedAt = now).let { sharpen(it) }; continue }
                 updated += c.copy(
                     marketPrice = p, priceUpdatedAt = now,
                     imageUrl = c.imageUrl ?: r.imageUrl, imageUri = c.imageUri ?: r.imageUrl,
@@ -380,9 +395,11 @@ class CardRepository(
             c.game == CardGame.POKEMON && c.sourceId == null && !c.setName.isNullOrBlank() && !c.number.isNullOrBlank() && DexImport.dexIdOf(c)?.startsWith("jpn_") != true
         }
         for (c in unlinked) {
-            val p = withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c.setName, c.number, c.name) }.getOrNull() }
-                ?.let { TcgCsv.priceFor(it.prices, c.finish) } ?: continue
-            updated += c.copy(marketPrice = p, priceUpdatedAt = now)
+            val product = withContext(Dispatchers.IO) { runCatching { TcgCsv.find(c.setName, c.number, c.name) }.getOrNull() } ?: continue
+            val p = TcgCsv.priceFor(product.prices, c.finish)
+            val pictured = if (TcgCsv.wantsSharperImage(c)) TcgCsv.withImage(c, product) else c
+            if (p == null && pictured === c) continue
+            updated += if (p != null) pictured.copy(marketPrice = p, priceUpdatedAt = now) else pictured
         }
         // Cards the Pokémon database doesn't have (Japanese ones from Dex): priced off their Dex page.
         val dexOnly = dao.getAll().filter { c ->

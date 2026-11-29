@@ -63,4 +63,15 @@ class TcgCsvTest {
         val p = TcgCsv.pick(TcgCsv.parseSet(products, prices), "17", "Kangaskhan")!!
         assertEquals(2.54, TcgCsv.priceFor(p.prices, CardFinish.NORMAL)!!, 0.0)
     }
+
+    @Test fun smallPicturesAreSwappedForTcgplayerScans() {
+        val dex = com.splishsplash.toonshelf.data.Card(game = CardGame.POKEMON, name = "Kangaskhan", imageUrl = "https://dex.example/cards/small.webp", imageUri = "https://dex.example/cards/small.webp")
+        val p = TcgCsv.Product("Kangaskhan", null, emptyMap(), 528005)
+        assertEquals(true, TcgCsv.wantsSharperImage(dex))
+        assertEquals("https://tcgplayer-cdn.tcgplayer.com/product/528005_in_1000x1000.jpg", TcgCsv.withImage(dex, p).imageUri)
+        // The database's high-res pictures and your own photos stay.
+        assertEquals(false, TcgCsv.wantsSharperImage(dex.copy(imageUrl = "https://images.pokemontcg.io/neo1/9_hires.png", imageUri = "https://images.pokemontcg.io/neo1/9_hires.png")))
+        assertEquals(false, TcgCsv.wantsSharperImage(dex.copy(imageUri = "/data/photo.jpg")))
+        assertEquals(false, TcgCsv.wantsSharperImage(dex.copy(game = CardGame.MAGIC)))
+    }
 }

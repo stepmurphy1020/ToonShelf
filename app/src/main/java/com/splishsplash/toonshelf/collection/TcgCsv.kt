@@ -24,7 +24,26 @@ object TcgCsv {
     data class Group(val id: Int, val name: String, val abbreviation: String?)
 
     /** One card in a set: its name, TCGplayer page and market price per finish. */
-    data class Product(val name: String, val url: String?, val prices: Map<CardFinish, Double>)
+    data class Product(val name: String, val url: String?, val prices: Map<CardFinish, Double>, val id: Int = 0) {
+        /** TCGplayer's scan of the card, about 700 × 1000. */
+        val image: String? get() = if (id > 0) "https://tcgplayer-cdn.tcgplayer.com/product/${id}_in_1000x1000.jpg" else null
+    }
+
+    /**
+     * Whether [card]'s picture should be swapped for TCGplayer's scan: it has none, or a small one
+     * from somewhere other than the Pokémon database's high-res pictures. Your own photos stay.
+     */
+    fun wantsSharperImage(card: com.splishsplash.toonshelf.data.Card): Boolean {
+        if (card.game != com.splishsplash.toonshelf.data.CardGame.POKEMON) return false
+        val uri = card.imageUri
+        if (uri != null && uri != card.imageUrl) return false // your photo
+        val url = card.imageUrl ?: return true
+        return !(url.contains("images.pokemontcg.io") && url.contains("_hires")) && !url.contains("tcgplayer-cdn.tcgplayer.com")
+    }
+
+    /** [card] with TCGplayer's scan as its picture. */
+    fun withImage(card: com.splishsplash.toonshelf.data.Card, p: Product): com.splishsplash.toonshelf.data.Card =
+        p.image?.let { card.copy(imageUrl = it, imageUri = it) } ?: card
 
     // ------------------------------------------------------------------ pure (unit-tested)
 
@@ -88,7 +107,7 @@ object TcgCsv {
             val number = p.optJSONArray("extendedData").objs().firstOrNull { it.optString("name") == "Number" }?.optString("value")
             val key = numberKey(number) ?: return@forEach
             val id = p.optInt("productId")
-            out.getOrPut(key) { mutableListOf() } += Product(p.optString("name").trim(), p.optString("url").ifBlank { null }, prices[id].orEmpty())
+            out.getOrPut(key) { mutableListOf() } += Product(p.optString("name").trim(), p.optString("url").ifBlank { null }, prices[id].orEmpty(), id)
         }
         return out
     }
@@ -114,7 +133,7 @@ object TcgCsv {
     /** [r] with TCGplayer's current prices from [p]: they replace the old ones finish by finish, and show on the card's page. */
     fun merge(r: CardResult, p: Product): CardResult {
         val fresh = p.prices.filterKeys { it != CardFinish.OTHER }.ifEmpty { p.prices }
-        if (fresh.isEmpty()) return r
+        if (fresh.isEmpty()) return if (r.imageUrl == null) r.copy(imageUrl = p.image) else r
         val prices = LinkedHashMap<CardFinish, Double?>()
         fresh.forEach { (f, v) -> prices[f] = v }
         r.prices.forEach { (f, v) -> if (f !in prices && v != null) prices[f] = v }
@@ -127,7 +146,7 @@ object TcgCsv {
             markets[f] = listOf(MarketPrice("TCGplayer", v, "$", p.url)) + others
         }
         if (shared.isNotEmpty() && markets.isEmpty()) markets[null] = shared
-        return r.copy(prices = prices, info = info.copy(markets = markets))
+        return r.copy(prices = prices, info = info.copy(markets = markets), imageUrl = r.imageUrl ?: p.image)
     }
 
     /** Whether a result has no price at all. */
