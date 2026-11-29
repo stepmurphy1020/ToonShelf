@@ -144,6 +144,17 @@ private inline fun <reified VM : ViewModel> containerViewModel(key: String? = nu
     return viewModel(key = key, factory = viewModelFactory { initializer { create(c) } })
 }
 
+/**
+ * Back, once: a second tap while the screen is already leaving (fast taps, or a theme change
+ * redrawing mid-tap) does nothing, and the first screen is never popped, so the app can't be left
+ * with no screen at all (a blank page).
+ */
+private fun androidx.navigation.NavHostController.back() {
+    if (previousBackStackEntry == null) return
+    if (currentBackStackEntry?.lifecycle?.currentState != androidx.lifecycle.Lifecycle.State.RESUMED) return
+    popBackStack()
+}
+
 @Composable
 fun ToonShelfNav() {
     val nav = rememberNavController()
@@ -197,7 +208,7 @@ fun ToonShelfNav() {
             val owner = entry.arguments!!.getString("owner")!!
             FriendShelfScreen(
                 vm = containerViewModel("friend-$owner") { FriendShelfViewModel(it, owner) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenEntry = { id -> nav.navigate("friend/$owner/$id") },
                 onStats = { nav.navigate("stats/$owner") },
                 collectionVm = containerViewModel("collection-$owner") { CollectionViewModel(it, owner) },
@@ -211,7 +222,7 @@ fun ToonShelfNav() {
             BinderScreen(
                 vm = containerViewModel("collection-binder-$id") { CollectionViewModel(it, null) },
                 binderId = id,
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenCard = { cid -> nav.navigate("card/$cid") },
                 onAddCard = { nav.navigate("card/edit?id=0&binder=${id ?: -1}") },
                 onOpenBinder = { child -> nav.navigate("binder/${child ?: -1}") },
@@ -225,9 +236,9 @@ fun ToonShelfNav() {
             CardDetailScreen(
                 vm = containerViewModel("collection-card-$id") { CollectionViewModel(it, null) },
                 cardId = id,
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onEdit = { cid -> nav.navigate("card/edit?id=$cid") },
-                onDelete = { card -> scope.launch { c.cards.delete(card) }; nav.popBackStack() },
+                onDelete = { card -> scope.launch { c.cards.delete(card) }; nav.back() },
                 onOpenBinder = { bid -> nav.navigate("binder/$bid") },
             )
         }
@@ -248,9 +259,9 @@ fun ToonShelfNav() {
             val context = androidx.compose.ui.platform.LocalContext.current
             CardEditScreen(
                 vm = containerViewModel("card-edit-$id-$binder-$wish-$scan") { CardEditViewModel(it, id, binder, wish, null) },
-                onClose = { nav.popBackStack() },
+                onClose = { nav.back() },
                 onSaved = { saved ->
-                    nav.popBackStack()
+                    nav.back()
                     if (scan != 0) android.widget.Toast.makeText(context, "Added. Scan the next one.", android.widget.Toast.LENGTH_SHORT).show()
                     else if (id == 0L) nav.navigate("card/$saved")
                 },
@@ -260,17 +271,17 @@ fun ToonShelfNav() {
             val binder = entry.arguments?.getLong("binder") ?: -1L
             ScanScreen(
                 vm = containerViewModel { ScanViewModel(it, binder.takeIf { b -> b > 0 }) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenAdd = { into -> nav.navigate("card/edit?id=0&binder=${into ?: -1}&scan=${System.nanoTime().toInt() or 1}") },
             )
         }
         composable("cards/import") {
-            CardImportScreen(vm = containerViewModel { CardImportViewModel(it) }, onClose = { nav.popBackStack() }, onDex = { nav.navigate("cards/dex") })
+            CardImportScreen(vm = containerViewModel { CardImportViewModel(it) }, onClose = { nav.back() }, onDex = { nav.navigate("cards/dex") })
         }
         composable("expansions") {
             ExpansionsScreen(
                 vm = containerViewModel { ExpansionsViewModel(it) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenSet = { g, id -> nav.navigate("expansion/${g.name}/${android.net.Uri.encode(id)}") },
             )
         }
@@ -282,7 +293,7 @@ fun ToonShelfNav() {
             val id = entry.arguments!!.getString("id")!!
             SetScreen(
                 vm = containerViewModel("set-${g.name}-$id") { SetViewModel(it, g, id) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenCard = { cid -> nav.navigate("card/$cid") },
                 onAddPicked = { nav.navigate("card/edit?id=0") },
             )
@@ -290,13 +301,13 @@ fun ToonShelfNav() {
         composable("cards/search") {
             CardSearchScreen(
                 vm = containerViewModel { CardSearchViewModel(it) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenCard = { cid -> nav.navigate("card/$cid") },
                 onAddPicked = { nav.navigate("card/edit?id=0") },
             )
         }
         composable("pokedex") {
-            PokedexScreen(vm = containerViewModel { PokedexViewModel(it) }, onBack = { nav.popBackStack() }, onOpenCard = { cid -> nav.navigate("card/$cid") }, onOpenBinder = { bid -> nav.navigate("binder/$bid") })
+            PokedexScreen(vm = containerViewModel { PokedexViewModel(it) }, onBack = { nav.back() }, onOpenCard = { cid -> nav.navigate("card/$cid") }, onOpenBinder = { bid -> nav.navigate("binder/$bid") })
         }
         composable("cards/dex") {
             DexImportScreen(vm = containerViewModel { DexImportViewModel(it) }, onClose = { nav.popBackStack("library", inclusive = false) })
@@ -310,7 +321,7 @@ fun ToonShelfNav() {
             BinderScreen(
                 vm = containerViewModel("collection-$owner-binder-$id") { CollectionViewModel(it, owner) },
                 binderId = id,
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenCard = { cid -> nav.navigate("friend/$owner/card/$cid") },
                 onAddCard = {},
                 onOpenBinder = { child -> nav.navigate("friend/$owner/binder/${child ?: -1}") },
@@ -325,7 +336,7 @@ fun ToonShelfNav() {
             CardDetailScreen(
                 vm = containerViewModel("collection-$owner-card-$id") { CollectionViewModel(it, owner) },
                 cardId = id,
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onEdit = {},
                 onDelete = {},
             )
@@ -333,7 +344,7 @@ fun ToonShelfNav() {
         composable("stats") {
             StatsScreen(
                 vm = containerViewModel("stats-me") { StatsViewModel(it, null) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenEntry = { id -> nav.navigate("detail/$id") },
             )
         }
@@ -341,7 +352,7 @@ fun ToonShelfNav() {
             val owner = entry.arguments!!.getString("owner")!!
             StatsScreen(
                 vm = containerViewModel("stats-$owner") { StatsViewModel(it, owner) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenEntry = { id -> nav.navigate("friend/$owner/$id") },
             )
         }
@@ -353,7 +364,7 @@ fun ToonShelfNav() {
             val id = entry.arguments!!.getLong("entry")
             FriendEntryScreen(
                 vm = containerViewModel("friend-$owner-$id") { FriendEntryViewModel(it, owner, id) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenMine = { mine -> nav.navigate("detail/$mine") },
             )
         }
@@ -361,7 +372,7 @@ fun ToonShelfNav() {
             val id = entry.arguments!!.getLong("id")
             DetailScreen(
                 vm = containerViewModel("detail-$id") { DetailViewModel(it, id) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onEdit = { nav.navigate("edit?id=$it") },
             )
         }
@@ -376,17 +387,17 @@ fun ToonShelfNav() {
             val kind = MediaKind.fromName(entry.arguments?.getString("kind"))
             EditScreen(
                 vm = containerViewModel("edit-$id-$kind") { EditViewModel(it, id, kind) },
-                onClose = { nav.popBackStack() },
+                onClose = { nav.back() },
                 onSaved = { savedId ->
-                    nav.popBackStack()
+                    nav.back()
                     if (id == 0L || savedId != id) {
                         // New entry, or merged into another one: show that entry's page.
-                        if (nav.currentDestination?.route?.startsWith("detail") == true) nav.popBackStack()
+                        if (nav.currentDestination?.route?.startsWith("detail") == true) nav.back()
                         nav.navigate("detail/$savedId")
                     }
                 },
                 onOpenExisting = { existingId ->
-                    nav.popBackStack()
+                    nav.back()
                     nav.navigate("detail/$existingId")
                 },
             )
@@ -394,24 +405,24 @@ fun ToonShelfNav() {
         composable("import") {
             ImportScreen(
                 vm = containerViewModel { ImportViewModel(it) },
-                onClose = { nav.popBackStack() },
+                onClose = { nav.back() },
                 onDone = { nav.popBackStack("library", inclusive = false) },
             )
         }
         composable("duplicates") {
-            DuplicatesScreen(vm = containerViewModel { DuplicatesViewModel(it) }, onBack = { nav.popBackStack() })
+            DuplicatesScreen(vm = containerViewModel { DuplicatesViewModel(it) }, onBack = { nav.back() })
         }
         composable("suggestions") {
             SuggestionsScreen(
                 vm = containerViewModel { SuggestionsViewModel(it) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onSearchManually = { id -> nav.navigate("edit?id=$id") },
             )
         }
         composable("settings") {
             SettingsScreen(
                 vm = containerViewModel { SettingsViewModel(it) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onImport = { nav.navigate("import") },
             )
         }
