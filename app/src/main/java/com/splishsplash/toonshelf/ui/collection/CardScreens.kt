@@ -1140,7 +1140,11 @@ private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEd
                     if (q != search.query) NameSuggestions(f.game, q, names, onPick = { n -> q = n; vm.runSearch(n) })
                     TextButton(onClick = vm::handEntry) { Text("Can't find it? Add by hand") }
                 } else {
-                    Text("${f.game.label} cards have no free public database, so they're added by hand with your own photo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (f.game == CardGame.FUNKO) "Funko Pops have no free public database: scan the barcode, the box or a photo from Add → Add a Funko Pop, or fill it in by hand."
+                        else "${f.game.label} cards have no free public database, so they're added by hand with your own photo.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (search.loading) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 search.error?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -1196,8 +1200,18 @@ private fun DetailsForm(f: CardForm, binders: List<Binder>, vm: CardEditViewMode
         }
         @Composable fun field(label: String, value: String, keyboard: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit) =
             OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard))
-        field("Card name", f.name) { v -> vm.update { it.copy(name = v) } }
-        if (manual) {
+        val pop = f.game == CardGame.FUNKO
+        field(if (pop) "Figure name" else "Card name", f.name) { v -> vm.update { it.copy(name = v) } }
+        if (manual && pop) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { field("Series (e.g. Naruto)", f.setName) { v -> vm.update { it.copy(setName = v) } } }
+                Box(Modifier.weight(0.6f)) { field("Box #", f.number) { v -> vm.update { it.copy(number = v) } } }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { field("Sticker (Chase, Hot Topic Exclusive…)", f.rarity) { v -> vm.update { it.copy(rarity = v) } } }
+                Box(Modifier.weight(0.6f)) { field("Year", f.year, KeyboardType.Number) { v -> vm.update { it.copy(year = v) } } }
+            }
+        } else if (manual) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { field("Set", f.setName) { v -> vm.update { it.copy(setName = v) } } }
                 Box(Modifier.weight(0.6f)) { field("Number", f.number) { v -> vm.update { it.copy(number = v) } } }
@@ -1214,11 +1228,13 @@ private fun DetailsForm(f: CardForm, binders: List<Binder>, vm: CardEditViewMode
             Text(listOfNotNull(f.setName.ifBlank { null }, f.number.ifBlank { null }, f.rarity.ifBlank { null }).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        Text("Finish", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            f.finishes.ifEmpty { CardFinish.entries }.forEach { fin -> ToonChip(selected = f.finish == fin, onClick = { vm.update { it.copy(finish = fin) } }, label = fin.label) }
+        if (!pop) {
+            Text("Finish", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                f.finishes.ifEmpty { CardFinish.entries }.forEach { fin -> ToonChip(selected = f.finish == fin, onClick = { vm.update { it.copy(finish = fin) } }, label = fin.label) }
+            }
         }
-        Text("Condition (optional)", style = MaterialTheme.typography.titleSmall)
+        Text(if (pop) "Box condition (optional)" else "Condition (optional)", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CardCondition.entries.forEach { cnd ->
                 ToonChip(selected = f.condition == cnd, onClick = { vm.update { it.copy(condition = if (it.condition == cnd) null else cnd) } }, label = cnd.short)
@@ -1234,7 +1250,11 @@ private fun DetailsForm(f: CardForm, binders: List<Binder>, vm: CardEditViewMode
             Box(Modifier.weight(1f)) { field("Paid each ($)", f.paid, KeyboardType.Decimal) { v -> vm.update { it.copy(paid = v) } } }
             Box(Modifier.weight(1f)) { field("Your value each ($)", f.myValue, KeyboardType.Decimal) { v -> vm.update { it.copy(myValue = v) } } }
         }
-        Text("\"Your value\" overrides the market price — handy for slabs and sports cards.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (pop) "Pops have no free price source: check eBay sold listings on the Pop's page and put what it's worth here."
+            else "\"Your value\" overrides the market price — handy for slabs and sports cards.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Graded (PSA, BGS, CGC…)", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)

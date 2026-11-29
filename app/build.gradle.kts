@@ -14,8 +14,8 @@ android {
         applicationId = "com.splishsplash.toonshelf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "1.26.1"
+        versionCode = 40
+        versionName = "1.27"
     }
 
     // Official releases are signed with a private key that never goes in the repo. Its details live
@@ -88,6 +88,8 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
     implementation(libs.mlkit.text)
+    // Funko Pops: reading the barcode on the box (Play services, so no model in the APK).
+    implementation(libs.mlkit.barcode)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

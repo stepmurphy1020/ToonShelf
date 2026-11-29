@@ -13,6 +13,8 @@ enum class CardGame(val label: String, val hasDatabase: Boolean) {
     ONE_PIECE("One Piece", true),
     NARUTO("Naruto", false),
     SPORTS("Sports", false),
+    /** Funko Pop vinyl figures: not cards, but collected, valued and traded the same way. */
+    FUNKO("Funko Pop!", false),
     OTHER("Other", false);
 
     companion object {
@@ -28,6 +30,7 @@ enum class CardGame(val label: String, val hasDatabase: Boolean) {
                 w.startsWith("yugi") || w == "ygo" -> YUGIOH
                 w.startsWith("onepiece") || w == "optcg" -> ONE_PIECE
                 w.startsWith("naruto") || w.startsWith("kayou") -> NARUTO
+                w.startsWith("funko") || w == "pop" || w == "pops" -> FUNKO
                 w in setOf("sports", "baseball", "basketball", "football", "soccer", "hockey", "nba", "nfl", "mlb", "nhl", "wwe", "ufc", "f1", "racing") -> SPORTS
                 else -> fromName(word.trim().uppercase().replace(' ', '_')).takeIf { it != OTHER }
             }

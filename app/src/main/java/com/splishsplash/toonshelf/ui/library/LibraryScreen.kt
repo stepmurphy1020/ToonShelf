@@ -148,6 +148,7 @@ fun LibraryScreen(
     onPokedex: () -> Unit = {},
     onSearchCards: () -> Unit = {},
     onAddCardByHand: () -> Unit = {},
+    onAddFunko: () -> Unit = {},
     profileVm: com.splishsplash.toonshelf.ui.profile.ProfileViewModel? = null,
     statsVm: com.splishsplash.toonshelf.ui.stats.StatsViewModel? = null,
 ) {
@@ -253,6 +254,7 @@ fun LibraryScreen(
                                 DropdownMenuItem(text = { Text("Find a card to add") }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { addMenu = false; onAddCard() })
                                 DropdownMenuItem(text = { Text("Scan cards") }, leadingIcon = { Icon(ShelfIcons.Scan, null) }, onClick = { addMenu = false; onScanCards() })
                                 DropdownMenuItem(text = { Text("Add by hand") }, leadingIcon = { Icon(ShelfIcons.Plus, null) }, onClick = { addMenu = false; onAddCardByHand() })
+                                DropdownMenuItem(text = { Text("Add a Funko Pop") }, leadingIcon = { Icon(ShelfIcons.Scan, null) }, onClick = { addMenu = false; onAddFunko() })
                                 DropdownMenuItem(text = { Text("Import cards") }, leadingIcon = { Icon(ShelfIcons.Import, null) }, onClick = { addMenu = false; onImportCards() })
                             }
                         }

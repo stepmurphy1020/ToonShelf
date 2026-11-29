@@ -204,6 +204,15 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("shareName", null).orEmpty()
         set(v) { prefs.edit().putString("shareName", v.trim()).apply() }
 
+    /** Your Google Gemini API key, for the AI photo scan of out-of-box Pops. Null until you add one. */
+    private val _geminiKey = MutableStateFlow(prefs.getString("geminiKey", null))
+    val geminiKey: StateFlow<String?> = _geminiKey.asStateFlow()
+    fun setGeminiKey(key: String?) {
+        val v = key?.trim()?.ifEmpty { null }
+        prefs.edit().putString("geminiKey", v).apply()
+        _geminiKey.value = v
+    }
+
     /** Settings shows the explanation under each setting unless you switch tips off. */
     private val _settingsTips = MutableStateFlow(prefs.getBoolean("settingsTips", true))
     val settingsTips: StateFlow<Boolean> = _settingsTips.asStateFlow()

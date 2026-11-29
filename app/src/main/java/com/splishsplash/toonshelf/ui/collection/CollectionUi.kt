@@ -133,6 +133,7 @@ fun gameColor(g: CardGame) = when (g) {
     CardGame.ONE_PIECE -> Color(0xFFD9534F)
     CardGame.NARUTO -> Color(0xFFF0883E)
     CardGame.SPORTS -> Color(0xFF3D8BFF)
+    CardGame.FUNKO -> Color(0xFF6C4BD8)
     CardGame.OTHER -> Color(0xFF9E9E9E)
 }
 

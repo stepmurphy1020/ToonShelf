@@ -1,5 +1,10 @@
 package com.splishsplash.toonshelf.ui.collection
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -221,6 +226,31 @@ class ScanViewModel(private val c: AppContainer, startBinder: Long? = null) : Vi
         }
     }
 
+    // ---------------------------------------------------------------- AI photo (Gemini)
+    val geminiKey: StateFlow<String?> = c.prefs.geminiKey
+
+    /** A photo of the card for Gemini: it names the card, then the usual lookup runs. */
+    fun aiIdentify(jpeg: ByteArray) {
+        val key = geminiKey.value ?: return
+        _phase.value = Phase.Searching("Asking Gemini…")
+        viewModelScope.launch {
+            val r = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.splishsplash.toonshelf.collection.AiScan.ask(jpeg, com.splishsplash.toonshelf.collection.AiScan.CARD_PROMPT, key) }
+            }
+            r.onSuccess { text ->
+                val guess = text?.let { com.splishsplash.toonshelf.collection.AiScan.parseCard(it, _hint.value) }
+                if (guess == null) _phase.value = Phase.Problem("Gemini couldn't tell which card that is. Try again with the whole card in frame.")
+                else act(guess)
+            }.onFailure { e ->
+                _phase.value = Phase.Problem(
+                    if (e is com.splishsplash.toonshelf.collection.AiScan.KeyException) "Gemini didn't accept your key. Check it in Settings › AI photo scan."
+                    else e.message ?: "Couldn't reach Gemini."
+                )
+            }
+        }
+    }
+    fun aiFailed(text: String) { _phase.value = Phase.Problem(text) }
+
     /** Bumped when the Add card screen should open (it reads what was offered). */
     val opened = MutableStateFlow(0)
 
@@ -312,7 +342,7 @@ class ScanViewModel(private val c: AppContainer, startBinder: Long? = null) : Vi
 }
 
 @Composable
-fun ScanScreen(vm: ScanViewModel, onBack: () -> Unit, onOpenAdd: (binder: Long?) -> Unit) {
+fun ScanScreen(vm: ScanViewModel, onBack: () -> Unit, onOpenAdd: (binder: Long?) -> Unit, onSettings: () -> Unit = {}) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var asked by remember { mutableStateOf(false) }
@@ -370,7 +400,7 @@ fun ScanScreen(vm: ScanViewModel, onBack: () -> Unit, onOpenAdd: (binder: Long?)
             }
             if (grid) {
                 if (review == null) GridShutter(vm, capture, boxSize, rows, cols, busy = gridPhase is ScanViewModel.GridPhase.Reading)
-            } else ScanPanel(vm)
+            } else ScanPanel(vm, capture, onSettings)
             Tray(vm)
         }
     }
@@ -401,7 +431,7 @@ private fun ScanOptions(vm: ScanViewModel) {
             }
             if (!grid) item { ToonChip(selected = quick, onClick = { vm.setQuick(!quick) }, label = "Quick add") }
             item { ToonChip(selected = hint == null, onClick = { vm.setHint(null) }, label = "Any game") }
-            items(vm.games.filter { it != CardGame.OTHER }) { g -> ToonChip(selected = hint == g, onClick = { vm.setHint(g) }, label = g.label) }
+            items(vm.games.filter { it != CardGame.OTHER && it != CardGame.FUNKO }) { g -> ToonChip(selected = hint == g, onClick = { vm.setHint(g) }, label = g.label) }
         }
     }
     if (picking) BinderTargetDialog(binders, target, onDismiss = { picking = false }, onNone = { vm.setTarget(null); picking = false }) { id, name ->
@@ -419,15 +449,39 @@ private fun BinderTargetDialog(binders: List<Binder>, target: Long?, onDismiss: 
 }
 
 @Composable
-private fun ScanPanel(vm: ScanViewModel) {
+private fun ScanPanel(vm: ScanViewModel, capture: ImageCapture, onSettings: () -> Unit) {
     val phase by vm.phase.collectAsStateWithLifecycle()
     val quick by vm.quick.collectAsStateWithLifecycle()
+    val key by vm.geminiKey.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var locked by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (val p = phase) {
-            ScanViewModel.Phase.Looking -> Text(
-                "Hold the card flat inside the frame, with its name and number in view. Slabs: show the PSA label.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            ScanViewModel.Phase.Looking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Hold the card flat inside the frame, with its name and number in view. Slabs: show the PSA label.",
+                    Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // AI photo: Gemini names the card when the text reader can't. Locked until a key is added.
+                val off = key.isNullOrBlank()
+                ToonButton(
+                    onClick = {
+                        if (off) locked = true
+                        else capture.takePicture(ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageCapturedCallback() {
+                            override fun onCaptureSuccess(proxy: ImageProxy) {
+                                val bmp = runCatching { upright(proxy) }.getOrNull()
+                                proxy.close()
+                                if (bmp == null) vm.aiFailed("The photo didn't come through. Try again.") else vm.aiIdentify(jpeg(bmp))
+                            }
+                            override fun onError(exception: ImageCaptureException) { vm.aiFailed("The camera couldn't take the photo. Try again.") }
+                        })
+                    },
+                    kind = ButtonKind.OUTLINED, small = true, modifier = Modifier.alpha(if (off) 0.45f else 1f),
+                ) {
+                    if (off) Icon(Icons.Default.Lock, null, Modifier.size(14.dp))
+                    Text(" AI photo")
+                }
+            }
             is ScanViewModel.Phase.Searching -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(Modifier.width(24.dp)); Text(p.label)
             }
@@ -460,7 +514,18 @@ private fun ScanPanel(vm: ScanViewModel) {
             }
         }
     }
+    if (locked) AiLockedDialog(onDismiss = { locked = false }, onSettings = onSettings)
 }
+
+@Composable
+private fun AiLockedDialog(onDismiss: () -> Unit, onSettings: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    icon = { Icon(Icons.Default.Lock, null) },
+    title = { Text("Must connect an AI API") },
+    text = { Text("AI photo scan uses Google Gemini to name cards the text reader can't. Add your free Gemini API key in Settings › AI photo scan to turn it on.") },
+    confirmButton = { ToonButton(onClick = { onDismiss(); onSettings() }, small = true) { Text("Open Settings") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
+)
 
 /** What's been added since the scanner opened; tap one to take it back out. */
 @Composable

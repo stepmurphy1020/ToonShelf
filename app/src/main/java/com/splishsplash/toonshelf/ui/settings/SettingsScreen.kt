@@ -353,6 +353,15 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             Text("Collection", style = MaterialTheme.typography.titleMedium)
             // Games I collect lives on the Profile tab.
+            val geminiKey by vm.c.prefs.geminiKey.collectAsStateWithLifecycle()
+            Text("AI photo scan", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 4.dp))
+            KeyField(
+                saved = geminiKey, label = "Google Gemini API key",
+                help = "Turns on AI photo scan: Funko Pops out of their box, and cards the text reader can't place. Get a free key at aistudio.google.com " +
+                    "(Get API key), paste it here. Only the photo you scan is sent to Google; on the free tier Google may use it to improve its models.",
+                onSave = vm.c.prefs::setGeminiKey,
+                check = { k -> if (!k.startsWith("AIza") && k.length < 30) "That doesn't look like a Gemini key (they usually start with AIza)." else null },
+            )
             val psaToken by vm.c.prefs.psaToken.collectAsStateWithLifecycle()
             KeyField(
                 saved = psaToken, label = "PSA API token",

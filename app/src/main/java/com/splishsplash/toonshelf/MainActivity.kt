@@ -203,6 +203,7 @@ fun ToonShelfNav() {
                     nav.navigate("card/edit?id=0")
                 },
                 onPokedex = { nav.navigate("pokedex") },
+                onAddFunko = { nav.navigate("funko/scan") },
                 profileVm = containerViewModel { com.splishsplash.toonshelf.ui.profile.ProfileViewModel(it) },
                 statsVm = containerViewModel("stats-me") { StatsViewModel(it, null) },
             )
@@ -292,6 +293,15 @@ fun ToonShelfNav() {
                 vm = containerViewModel { ScanViewModel(it, binder.takeIf { b -> b > 0 }) },
                 onBack = { nav.back() },
                 onOpenAdd = { into -> nav.navigate("card/edit?id=0&binder=${into ?: -1}&scan=${System.nanoTime().toInt() or 1}") },
+                onSettings = { nav.navigate("settings") },
+            )
+        }
+        composable("funko/scan") {
+            com.splishsplash.toonshelf.ui.collection.FunkoScanScreen(
+                vm = containerViewModel { com.splishsplash.toonshelf.ui.collection.FunkoScanViewModel(it) },
+                onBack = { nav.back() },
+                onOpenAdd = { nav.navigate("card/edit?id=0&scan=${System.nanoTime().toInt() or 1}") },
+                onSettings = { nav.navigate("settings") },
             )
         }
         composable("cards/import") {

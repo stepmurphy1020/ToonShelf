@@ -134,7 +134,9 @@ object MarketLinks {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     /** What to search for: name, then the number and set so the right printing comes first. */
-    fun query(c: Card): String = listOfNotNull(c.name, c.number?.takeIf { c.game != CardGame.YUGIOH }, c.setName).joinToString(" ")
+    fun query(c: Card): String =
+        if (c.game == CardGame.FUNKO) listOfNotNull("Funko Pop", c.name, c.number?.let { "#$it" }, c.rarity?.substringBefore(" · ")).joinToString(" ")
+        else listOfNotNull(c.name, c.number?.takeIf { c.game != CardGame.YUGIOH }, c.setName).joinToString(" ")
 
     private fun cardmarketGame(g: CardGame) = when (g) {
         CardGame.POKEMON -> "Pokemon"; CardGame.MAGIC -> "Magic"; CardGame.YUGIOH -> "YuGiOh"; CardGame.ONE_PIECE -> "OnePiece"
@@ -152,6 +154,8 @@ object MarketLinks {
             m.copy(url = m.url ?: searchUrl(m.market, card, q))
         }
         val have = known.map { it.market }.toSet()
+        // Pops: eBay sold listings (what they really go for), Mercari, and hobbyDB's catalogue.
+        if (card.game == CardGame.FUNKO) return listOf("eBay", "Mercari", "hobbyDB").map { MarketPrice(it, null, "$", searchUrl(it, card, q)) }
         val extra = listOfNotNull(
             "TCGplayer".takeIf { it !in have && card.game != CardGame.SPORTS },
             "Cardmarket".takeIf { it !in have && cardmarketGame(card.game) != null },
@@ -168,6 +172,8 @@ object MarketLinks {
         "CardTrader" -> "https://www.cardtrader.com/search?q=${enc(q)}"
         "eBay" -> "https://www.ebay.com/sch/i.html?_nkw=${enc(q + if (card.isGraded) " ${card.grader?.label} ${card.grade}" else "")}&LH_Sold=1&LH_Complete=1"
         "Amazon" -> "https://www.amazon.com/s?k=${enc(q)}"
+        "Mercari" -> "https://www.mercari.com/search/?keyword=${enc(q)}&itemStatuses=2"
+        "hobbyDB" -> "https://www.hobbydb.com/marketplaces/hobbydb/catalog_items?filters%5Bq%5D=${enc(q)}"
         "CoolStuffInc" -> "https://www.coolstuffinc.com/main_search.php?pa=searchOnName&page=1&q=${enc(card.name)}"
         else -> null
     }
