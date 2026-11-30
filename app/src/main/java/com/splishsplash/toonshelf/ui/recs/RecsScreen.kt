@@ -127,12 +127,49 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
     private fun keep(r: Rec, f: Filters): Boolean =
         r.key !in hidden() && shelf?.has(r) != true && Recommendations.matches(r, f.let { if (r.kind == Kind.MOVIE) it.copy(statuses = emptySet()) else it })
 
+    private var loadJob: kotlinx.coroutines.Job? = null
+
+    /** AniList answers once per question per visit: the same filters again come from here. */
+    private val answers = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** "For you" doesn't depend on the filters (they're applied here), so it's asked once per visit. */
+    private var forYouCache: List<Rec>? = null
+
+    /**
+     * Asks AniList, remembering the answer. If AniList says to slow down (its free limit is a few
+     * dozen questions a minute), waits as long as it asks and tries once more, saying so on screen.
+     */
+    private suspend fun ask(query: String): String {
+        answers[query]?.let { return it }
+        val json = try {
+            withContext(Dispatchers.IO) { Recommendations.anilist(query) }
+        } catch (e: com.splishsplash.toonshelf.online.RateLimitedException) {
+            val wait = e.retryAfterSeconds.coerceIn(3, 60)
+            for (s in wait downTo 1) {
+                _state.value = _state.value.copy(note = "AniList is busy, trying again in ${s}s…")
+                kotlinx.coroutines.delay(1000)
+            }
+            _state.value = _state.value.copy(note = null)
+            withContext(Dispatchers.IO) { Recommendations.anilist(query) }
+        }
+        answers[query] = json
+        return json
+    }
+
+    /** TMDB, off the main thread. */
+    private suspend fun tmdbIo(key: String, path: String, params: String = ""): String? =
+        withContext(Dispatchers.IO) { Recommendations.tmdb(key, path, params) }
+
     fun load() {
         val f = _filters.value
         page = 1
         _state.value = UiState(loading = true)
-        viewModelScope.launch {
-            val r = runCatching { withContext(Dispatchers.IO) { fetch(f, firstPage = true) } }
+        loadJob?.cancel()
+        countsJob?.cancel()
+        loadJob = viewModelScope.launch {
+            // Wait until you've stopped tapping filters, so a few quick taps ask AniList once.
+            kotlinx.coroutines.delay(500)
+            val r = runCatching { fetch(f, firstPage = true) }
+            if (r.exceptionOrNull() is kotlinx.coroutines.CancellationException) return@launch
             _state.value = r.fold(
                 { (list, more, based, note) ->
                     UiState(
@@ -140,7 +177,13 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
                         error = if (list.isEmpty()) (if (f.any) "Nothing matches those filters. Try fewer." else "No recommendations yet. Rate a few titles you liked, or pick some filters.") else null,
                     )
                 },
-                { e -> UiState(loading = false, error = if (e is java.io.IOException) Http.explain(e, "the recommendations") else "Couldn't load recommendations.") },
+                { e ->
+                    UiState(loading = false, error = when (e) {
+                        is com.splishsplash.toonshelf.online.RateLimitedException -> "AniList needs a short break (too many requests in a minute). Wait a minute, then change a filter or come back."
+                        is java.io.IOException -> Http.explain(e, "the recommendations")
+                        else -> "Couldn't load recommendations."
+                    })
+                },
             )
             fillChapterCounts()
         }
@@ -152,7 +195,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
         page++
         _state.value = _state.value.copy(loadingMore = true)
         viewModelScope.launch {
-            val r = runCatching { withContext(Dispatchers.IO) { fetch(f, firstPage = false) } }
+            val r = runCatching { fetch(f, firstPage = false) }
             val s = _state.value
             _state.value = r.fold(
                 { (list, more) -> s.copy(results = (s.results + list).distinctBy { it.key }, hasMore = more, loadingMore = false) },
@@ -182,8 +225,8 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
             if (firstPage) {
                 val seeds = Recommendations.seeds(pool, 12) { it.anilistId }
                 if (seeds.isNotEmpty()) {
-                    val forYou = runCatching { Recommendations.parseForYou(Recommendations.anilist(Recommendations.forYouQuery(seeds.map { it.anilistId!! })), seeds) }
-                        .getOrDefault(emptyList())
+                    val forYou = forYouCache ?: runCatching { Recommendations.parseForYou(ask(Recommendations.forYouQuery(seeds.map { it.anilistId!! })), seeds) }
+                        .getOrDefault(emptyList()).also { if (it.isNotEmpty()) forYouCache = it }
                     parts += forYou.filter { keep(it, f) }
                     based += seeds.take(4).map { it.title }
                 }
@@ -194,10 +237,10 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
             var kept = 0
             var next = true
             repeat(tries) { t ->
-                if (!next || (t > 0 && kept >= 8)) return@repeat
-                if (t > 0) { page++; kotlinx.coroutines.delay(800) }
+                if (!next || (t > 0 && kept >= 4)) return@repeat
+                if (t > 0) { page++; kotlinx.coroutines.delay(1500) }
                 val q = Recommendations.discoverQuery(type, f, genres, shelf?.anilist?.toList().orEmpty(), page)
-                val (found, hasNext) = Recommendations.parseDiscover(Recommendations.anilist(q))
+                val (found, hasNext) = Recommendations.parseDiscover(ask(q))
                 val ok = found.filter { keep(it, f) }
                 parts += ok; kept += ok.size; next = hasNext
             }
@@ -209,7 +252,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
             if (key == null) note = "Add your TMDB key in Settings › Online sources for TV show and movie recommendations."
             else {
                 if (tmdbGenres.isEmpty()) tmdbGenres = runCatching {
-                    Recommendations.parseGenres(Recommendations.tmdb(key, "genre/tv/list").orEmpty()) + Recommendations.parseGenres(Recommendations.tmdb(key, "genre/movie/list").orEmpty())
+                    Recommendations.parseGenres(tmdbIo(key, "genre/tv/list").orEmpty()) + Recommendations.parseGenres(tmdbIo(key, "genre/movie/list").orEmpty())
                 }.getOrDefault(emptyMap())
                 for (movie in listOf(false, true)) {
                     val kind = if (movie) Kind.MOVIE else Kind.TV
@@ -219,7 +262,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
                     if (firstPage) {
                         val seeds = Recommendations.seeds(mine.filter { it.kind == mediaKind }, 5) { it.tmdbId }
                         seeds.forEach { s ->
-                            runCatching { Recommendations.tmdb(key, "$path/${s.tmdbId}/recommendations") }.getOrNull()?.let { json ->
+                            runCatching { tmdbIo(key, "$path/${s.tmdbId}/recommendations") }.getOrNull()?.let { json ->
                                 parts += Recommendations.parseTmdb(json, movie, tmdbGenres, listOf(s.title), (Recommendations.strength(s) ?: 7.0) / 7.0).filter { keep(it, f) }
                             }
                         }
@@ -234,7 +277,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
                         if (ids.isNotEmpty()) add("with_genres=" + ids.joinToString(","))
                         if (!movie) f.statuses.mapNotNull { it.tmdb }.takeIf { it.isNotEmpty() }?.let { add("with_status=" + it.joinToString("|")) }
                     }.joinToString("&")
-                    runCatching { Recommendations.tmdb(key, "discover/$path", params) }.getOrNull()?.let { json ->
+                    runCatching { tmdbIo(key, "discover/$path", params) }.getOrNull()?.let { json ->
                         parts += Recommendations.parseTmdb(json, movie, tmdbGenres).filter { keep(it, f) }
                         more = more || org.json.JSONObject(json).optInt("total_pages") > page
                     }
