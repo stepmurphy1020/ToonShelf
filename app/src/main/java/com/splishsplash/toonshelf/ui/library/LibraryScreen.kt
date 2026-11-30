@@ -135,6 +135,7 @@ fun LibraryScreen(
     onDuplicates: () -> Unit,
     onSuggestions: () -> Unit,
     onSettings: () -> Unit,
+    onRecommendations: (Section) -> Unit = {},
     onStats: () -> Unit,
     friendsVm: FriendsViewModel,
     onOpenFriend: (String) -> Unit,
@@ -235,6 +236,8 @@ fun LibraryScreen(
                             IconButton(onClick = { profileTools = true }) { Icon(Icons.Default.Build, "Tools") }
                             IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                         }
+                        // Recommendations for this tab, from what you liked (or filtered your way).
+                        if (!searchOpen && extraTab == 0) IconButton(onClick = { onRecommendations(section) }) { Icon(ShelfIcons.Sparkle, "Recommendations") }
                         if (!searchOpen && extraTab == 0) IconButton(onClick = { searchOpen = true }) { Icon(Icons.Default.Search, "Search") }
                         // Collection: search your cards or the card databases, on its own screen.
                         if (collectionTab) IconButton(onClick = onSearchCards) { Icon(Icons.Default.Search, "Search cards") }

@@ -303,6 +303,23 @@ class AppPrefs(context: Context) {
     /** Lookup order (MangaDex, AniList, MangaUpdates, Kitsu, MyAnimeList, TMDB, TVmaze) minus the ones switched off or missing a key. */
     fun activeSources(): List<MetaSource> = MetaSource.entries.filter { s -> s !in _disabledSources.value && hasKey(s) }
 
+    /** The sites you read on, main one first: Read now searches them for a comic with no link. */
+    private val _readSites = MutableStateFlow(com.splishsplash.toonshelf.data.ReadSite.decode(prefs.getString("readSites", null)))
+    val readSites: StateFlow<List<com.splishsplash.toonshelf.data.ReadSite>> = _readSites.asStateFlow()
+    fun setReadSites(list: List<com.splishsplash.toonshelf.data.ReadSite>) {
+        prefs.edit().putString("readSites", com.splishsplash.toonshelf.data.ReadSite.encode(list)).apply()
+        _readSites.value = list
+    }
+
+    /** Recommendations you said "Not for me" to ("anilist:123", "tmdb-tv:45"). */
+    private val _recsHidden = MutableStateFlow(prefs.getStringSet("recsHidden", emptySet())!!.toSet())
+    val recsHidden: StateFlow<Set<String>> = _recsHidden.asStateFlow()
+    fun hideRec(key: String) {
+        val next = _recsHidden.value + key
+        prefs.edit().putStringSet("recsHidden", next).apply()
+        _recsHidden.value = next
+    }
+
     fun dismissGroup(signature: String) {
         val next = _dismissedGroups.value + signature
         prefs.edit().putStringSet("dismissedGroups", next).apply()

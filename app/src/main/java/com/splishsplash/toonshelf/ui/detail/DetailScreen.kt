@@ -2,6 +2,7 @@
 
 package com.splishsplash.toonshelf.ui.detail
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -170,6 +171,9 @@ class DetailViewModel(private val c: AppContainer, val id: Long) : ViewModel() {
     fun setStatus(s: ReadStatus) = viewModelScope.launch { c.repository.setStatus(id, s); _finish.value = null }
     fun dismissFinish() { _finish.value = null }
 
+    /** The sites you read on (Settings › Where you read). */
+    val readSites = c.prefs.readSites
+
     /** Changes one thing about the entry, right from its page. */
     fun edit(change: (Comic) -> Comic) = viewModelScope.launch { c.repository.get(id)?.let { c.repository.update(change(it)) } }
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
@@ -251,12 +255,16 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     val typeLabel = comic.type?.label ?: comic.kind.label
     val latest = comic.latestRelease?.takeIf { it > (comic.chapter ?: 0.0) }
     val max = (comic.totalChapters?.toDouble() ?: latest ?: comic.chapter)?.takeIf { it > 0 } ?: 1.0
+    val sites by vm.readSites.collectAsStateWithLifecycle()
+    fun browse(link: String) {
+        val uri = Uri.parse(if (link.contains("://")) link else "https://$link")
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            .onFailure { Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show() }
+    }
+    // Comics with no link: search your main reading site for the title instead.
+    val searchSite = sites.firstOrNull().takeIf { comic.kind == MediaKind.COMIC && comic.link.isNullOrBlank() }
     val open: () -> Unit = {
-        comic.link?.takeIf { it.isNotBlank() }?.let { link ->
-            val uri = Uri.parse(if (link.contains("://")) link else "https://$link")
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                .onFailure { Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show() }
-        }
+        comic.link?.takeIf { it.isNotBlank() }?.let(::browse) ?: searchSite?.let { browse(it.searchUrl(comic.title)) }
     }
 
     Column(
@@ -403,8 +411,20 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (comic.kind.hasProgress) ThemedAction("+1 ${comic.kind.unitLong}", main = true, key = 6, modifier = Modifier.weight(1f)) { vm.bump(+1) }
             else ThemedAction("Mark watched", main = true, key = 6, modifier = Modifier.weight(1f)) { vm.setStatus(ReadStatus.COMPLETED) }
-            ThemedAction(if (comic.kind.isWatch) "Watch now" else "Read now", main = false, key = 7, modifier = Modifier.weight(1f), enabled = !comic.link.isNullOrBlank(), onClick = open)
+            ThemedAction(
+                if (comic.kind.isWatch) "Watch now" else if (searchSite != null) "Find on ${searchSite.name}" else "Read now",
+                main = false, key = 7, modifier = Modifier.weight(1f), enabled = !comic.link.isNullOrBlank() || searchSite != null, onClick = open,
+            )
         }
+        // Search your other reading sites for it.
+        if (comic.kind == MediaKind.COMIC && sites.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Find on", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+            sites.forEach { s -> ThemedPill(s.name, cs.secondaryContainer, cs.onSecondaryContainer) { browse(s.searchUrl(comic.title)) } }
+        }
+        if (comic.kind == MediaKind.COMIC && sites.isEmpty() && comic.link.isNullOrBlank()) Text(
+            "Add the sites you read on in Settings › Where you read, and Read now will search them for this title.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
 
         place?.let { p ->
             ThemedPanel {
@@ -425,9 +445,7 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         "review" -> com.splishsplash.toonshelf.ui.components.TextEditDialog("Your review", comic.review, close, multiline = true) { t ->
             vm.edit { it.copy(review = t.orEmpty()) }; close()
         }
-        "link" -> com.splishsplash.toonshelf.ui.components.TextEditDialog("Link", comic.link, close, KeyboardType.Uri, hint = "Where you read or watch it; Read now / Watch now opens it.") { t ->
-            vm.edit { it.copy(link = t) }; close()
-        }
+        "link" -> LinkDialog(comic.link, onDismiss = close) { t -> vm.edit { it.copy(link = t) }; close() }
         "score" -> com.splishsplash.toonshelf.ui.components.TextEditDialog("Score (0–10)", comic.score?.let(::formatScore), close, KeyboardType.Decimal, hint = "Leave empty for no score.") { t ->
             val v = t?.replace(',', '.')?.toDoubleOrNull()?.coerceIn(0.0, 10.0)
             vm.edit { it.copy(score = v) }; close()
@@ -439,6 +457,28 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         "started" -> com.splishsplash.toonshelf.ui.components.DateEditDialog(comic.startedAt, close) { d -> vm.edit { it.copy(startedAt = d) }; close() }
         "completed" -> com.splishsplash.toonshelf.ui.components.DateEditDialog(comic.completedAt, close) { d -> vm.edit { it.copy(completedAt = d) }; close() }
     }
+}
+
+/** The page you read or watch it on, typed or pasted (after finding it with "Find on…"). */
+@Composable
+private fun LinkDialog(initial: String?, onDismiss: () -> Unit, onSave: (String?) -> Unit) {
+    var text by remember { mutableStateOf(initial.orEmpty()) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Link") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(text, { text = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Uri))
+                TextButton(onClick = { clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { text = it } }, contentPadding = PaddingValues(0.dp)) { Text("Paste") }
+                Text("Found it with Find on…? Copy the page's address in your browser, then Paste. Read now opens it from then on.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { ToonButton(onClick = { onSave(text.ifEmpty { null }) }, small = true) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** Where you are and how many there are, typed in. */

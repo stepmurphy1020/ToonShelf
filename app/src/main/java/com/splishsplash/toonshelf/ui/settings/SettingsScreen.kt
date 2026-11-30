@@ -2,6 +2,8 @@
 
 package com.splishsplash.toonshelf.ui.settings
 
+import androidx.compose.material3.AlertDialog
+import com.splishsplash.toonshelf.ui.components.ToonChip
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.text.format.DateUtils
@@ -302,6 +304,8 @@ fun SettingsContent(vm: SettingsViewModel, onImport: () -> Unit) {
 
             // Online sources
             Spacer(Modifier.height(4.dp))
+            Text("Where you read", style = MaterialTheme.typography.titleMedium)
+            ReadSitesCard(vm.c.prefs)
             Text("Online sources", style = MaterialTheme.typography.titleMedium)
             Tip(
                 "Used for covers and alternate titles, tried in this order for each kind. Only the title is sent; nothing about your list leaves the phone.",
@@ -741,6 +745,65 @@ internal fun SecretField(
             }
         },
     )
+}
+
+/**
+ * The sites you read comics on. A comic with no link gets "Read now" searched on the first one, and
+ * "Find on…" for the rest. Add a site by its address (jumps to its first match) or its search link.
+ */
+@Composable
+private fun ReadSitesCard(prefs: com.splishsplash.toonshelf.AppPrefs) {
+    val sites by prefs.readSites.collectAsStateWithLifecycle()
+    var adding by remember { mutableStateOf(false) }
+    ToonCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tip(
+                "Read now on a comic with no link opens your first site, already searched for its title. Add a site by its address " +
+                    "(it jumps to that site's first match) or by its search link with {title} where the title goes.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            sites.forEachIndexed { i, s ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.name + if (i == 0) "  · main" else "", style = MaterialTheme.typography.bodyLarge)
+                        Text(s.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    if (i > 0) TextButton(onClick = { prefs.setReadSites(listOf(s) + (sites - s)) }) { Text("Make main") }
+                    TextButton(onClick = { prefs.setReadSites(sites - s) }) { Text("Remove") }
+                }
+            }
+            val missing = com.splishsplash.toonshelf.data.ReadSite.PRESETS.filter { p -> sites.none { it.address == p.address } }
+            if (missing.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                missing.forEach { p -> ToonChip(selected = false, onClick = { prefs.setReadSites(sites + p) }, label = "+ ${p.name}") }
+            }
+            ToonButton(onClick = { adding = true }, small = true, kind = ButtonKind.OUTLINED) { Text("Add a site") }
+        }
+    }
+    if (adding) {
+        var address by remember { mutableStateOf("") }
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("Add a site") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(address, { address = it.trim() }, label = { Text("Site address or search link") }, singleLine = true,
+                        placeholder = { Text("example.com") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri))
+                    OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true)
+                    Text("Tip: for a search link, search the site for any title, copy the address, and put {title} where that title was.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                ToonButton(onClick = {
+                    prefs.setReadSites(sites + com.splishsplash.toonshelf.data.ReadSite(name.trim().ifEmpty { com.splishsplash.toonshelf.data.ReadSite.nameFor(address) }, address))
+                    adding = false
+                }, enabled = address.contains('.'), small = true) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 /** A key / Client ID box with its own Save button and a line on where to get one. */

@@ -67,6 +67,12 @@ object ShelfIcons {
     )
     val Profile = person(false)
 
+    // Sparkles: recommendations.
+    val Sparkle = icon(
+        "Sparkle", false, emptyList(),
+        listOf("M11 3L12.8 8.7L18.5 10.5L12.8 12.3L11 18L9.2 12.3L3.5 10.5L9.2 8.7Z", "M18.5 15V21", "M15.5 18H21.5"),
+    )
+
     // An eye: show a hidden key or password; crossed out: hide it again.
     private val eye = listOf("M2.5 12C4.6 7.8 8 5.5 12 5.5S19.4 7.8 21.5 12C19.4 16.2 16 18.5 12 18.5S4.6 16.2 2.5 12Z", "M12 9A3 3 0 1 1 12 15A3 3 0 1 1 12 9Z")
     val Show = icon("Show", false, emptyList(), eye)

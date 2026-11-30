@@ -194,6 +194,7 @@ fun ToonShelfNav() {
                 onDuplicates = { nav.navigate("duplicates") },
                 onSuggestions = { nav.navigate("suggestions") },
                 onSettings = { nav.navigate("settings") },
+                onRecommendations = { sec -> nav.navigate("recs/${sec.name}") },
                 onStats = { nav.navigate("stats") },
                 friendsVm = containerViewModel { FriendsViewModel(it) },
                 onOpenFriend = { owner -> nav.navigate("friend/$owner") },
@@ -242,6 +243,14 @@ fun ToonShelfNav() {
                 onAddWanted = { nav.navigate("card/edit?id=0&binder=${id ?: -1}&wish=true") },
                 onAddPicked = { nav.navigate("card/edit?id=0") },
                 onPreviewCard = { r -> c.cards.preview = r; nav.navigate("card/preview") },
+            )
+        }
+        composable("recs/{section}") { entry ->
+            val sec = com.splishsplash.toonshelf.data.Section.entries.firstOrNull { it.name == entry.arguments?.getString("section") }
+                ?: com.splishsplash.toonshelf.data.Section.READ
+            com.splishsplash.toonshelf.ui.recs.RecsScreen(
+                vm = containerViewModel("recs-${sec.name}") { com.splishsplash.toonshelf.ui.recs.RecsViewModel(it, sec) },
+                onBack = { nav.back() },
             )
         }
         composable("card/preview") {
