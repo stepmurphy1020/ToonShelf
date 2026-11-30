@@ -261,10 +261,11 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             .onFailure { Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show() }
     }
-    // Comics with no link: search your main reading site for the title instead.
-    val searchSite = sites.firstOrNull().takeIf { comic.kind == MediaKind.COMIC && comic.link.isNullOrBlank() }
+    // Comics without a reading link (none, or just its AniList / MangaUpdates info page): search your main reading site.
+    val readingLink = comic.link?.takeIf { comic.kind != MediaKind.COMIC || com.splishsplash.toonshelf.data.ReadSite.isReadingLink(it, sites) }
+    val searchSite = sites.firstOrNull().takeIf { comic.kind == MediaKind.COMIC && readingLink == null }
     val open: () -> Unit = {
-        comic.link?.takeIf { it.isNotBlank() }?.let(::browse) ?: searchSite?.let { browse(it.searchUrl(comic.title)) }
+        readingLink?.takeIf { it.isNotBlank() }?.let(::browse) ?: searchSite?.let { browse(it.searchUrl(comic.title)) }
     }
 
     Column(
@@ -403,7 +404,12 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         ThemedPanel {
             ThemedHeading("Links")
             comic.linkedSources().forEach { s -> ThemedKeyLine(s.label, "linked") }
-            ThemedKeyLine("Link", (comic.link?.takeIf { it.isNotBlank() } ?: "Tap to add where you read or watch it") + " ✎", modifier = Modifier.clickable { editing = "link" })
+            val infoOnly = comic.kind == MediaKind.COMIC && !comic.link.isNullOrBlank() && !com.splishsplash.toonshelf.data.ReadSite.isReadingLink(comic.link, sites)
+            if (infoOnly) ThemedKeyLine("Info page", comic.link!!, modifier = Modifier.clickable { browse(comic.link!!) })
+            ThemedKeyLine(
+                "Link", (comic.link?.takeIf { it.isNotBlank() && !infoOnly } ?: "Tap to add where you read or watch it") + " ✎",
+                modifier = Modifier.clickable { editing = "link" },
+            )
             comic.releaseNote?.let { ThemedKeyLine("Latest", it) }
         }
 
@@ -413,7 +419,7 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             else ThemedAction("Mark watched", main = true, key = 6, modifier = Modifier.weight(1f)) { vm.setStatus(ReadStatus.COMPLETED) }
             ThemedAction(
                 if (comic.kind.isWatch) "Watch now" else if (searchSite != null) "Find on ${searchSite.name}" else "Read now",
-                main = false, key = 7, modifier = Modifier.weight(1f), enabled = !comic.link.isNullOrBlank() || searchSite != null, onClick = open,
+                main = false, key = 7, modifier = Modifier.weight(1f), enabled = !readingLink.isNullOrBlank() || searchSite != null, onClick = open,
             )
         }
         // Search your other reading sites for it.
@@ -421,7 +427,7 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             Text("Find on", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             sites.forEach { s -> ThemedPill(s.name, cs.secondaryContainer, cs.onSecondaryContainer) { browse(s.searchUrl(comic.title)) } }
         }
-        if (comic.kind == MediaKind.COMIC && sites.isEmpty() && comic.link.isNullOrBlank()) Text(
+        if (comic.kind == MediaKind.COMIC && sites.isEmpty() && readingLink == null) Text(
             "Add the sites you read on in Settings › Where you read, and Read now will search them for this title.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )

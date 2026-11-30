@@ -15,4 +15,17 @@ class ReadSitesTest {
         assertEquals(list, ReadSite.decode(ReadSite.encode(list)))
         assertEquals(emptyList<ReadSite>(), ReadSite.decode("junk"))
     }
+
+    @Test fun databasePagesAreNotWhereYouRead() {
+        val mine = listOf(ReadSite("Reader", "reader.example.net"))
+        // Info pages from looking a title up don't count, so Read now searches your site instead.
+        assertEquals(false, ReadSite.isReadingLink("https://anilist.co/manga/105398", mine))
+        assertEquals(false, ReadSite.isReadingLink("https://www.mangaupdates.com/series/abc", mine))
+        assertEquals(false, ReadSite.isReadingLink("https://mangadex.org/title/1", mine))
+        // MangaDex counts once it's one of your sites; any other page you added always counts.
+        assertEquals(true, ReadSite.isReadingLink("https://mangadex.org/title/1", mine + ReadSite.PRESETS[0]))
+        assertEquals(true, ReadSite.isReadingLink("https://reader.example.net/series/solo", mine))
+        assertEquals(true, ReadSite.isReadingLink("https://another.example.org/read/1", emptyList()))
+        assertEquals(false, ReadSite.isReadingLink(null, mine))
+    }
 }

@@ -38,6 +38,19 @@ data class ReadSite(val name: String, val address: String) {
             (if (parts.size >= 2) parts[parts.size - 2] else parts.first()).replaceFirstChar { it.uppercase() }
         }
 
+        /** Info databases: their pages describe a title but aren't where you read it. */
+        private val INFO_HOSTS = listOf("anilist.co", "myanimelist.net", "mangaupdates.com", "kitsu.app", "kitsu.io", "themoviedb.org", "tvmaze.com", "anime-planet.com", "mangadex.org")
+
+        /**
+         * Whether [link] is somewhere you read: anything you added, except pages on the info
+         * databases (set when the title is looked up online). MangaDex counts when it's one of [sites].
+         */
+        fun isReadingLink(link: String?, sites: List<ReadSite>): Boolean {
+            val h = link?.trim()?.takeIf { it.isNotEmpty() }?.let(::host) ?: return false
+            if (sites.any { s -> host(s.address).let { it == h || h.endsWith(".$it") } }) return true
+            return INFO_HOSTS.none { h == it || h.endsWith(".$it") }
+        }
+
         fun encode(list: List<ReadSite>): String = JSONArray(list.map { JSONObject().put("name", it.name).put("address", it.address) }).toString()
 
         fun decode(json: String?): List<ReadSite> = runCatching {
