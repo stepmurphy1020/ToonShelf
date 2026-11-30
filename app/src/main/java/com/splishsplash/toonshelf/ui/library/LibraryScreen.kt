@@ -526,8 +526,13 @@ private fun TerminalRow(row: LibraryRow, number: Int?, onClick: () -> Unit, onPl
             drawLine(cs.onSurface.copy(alpha = 0.4f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx(),
                 pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
         }.padding(vertical = 8.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // The cover, small and square-cornered in a phosphor frame.
+        CoverImage(
+            c.title, c.coverUri, Modifier.border(1.dp, cs.onSurface.copy(alpha = 0.7f)),
+            width = 40.dp, shape = androidx.compose.ui.graphics.RectangleShape, initialsSize = 12,
+        )
         Column(Modifier.weight(1f)) {
             Text("> " + (number?.let { it.toString().padStart(3, '0') + " " } ?: "") + c.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(

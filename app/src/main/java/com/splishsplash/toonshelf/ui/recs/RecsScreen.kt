@@ -1,5 +1,6 @@
 package com.splishsplash.toonshelf.ui.recs
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Color
@@ -103,6 +104,24 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
 
     fun setFilters(f: Filters) { _filters.value = f; load() }
 
+    private var countsJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Ongoing comics come without a chapter count (AniList leaves it blank): fill those in from
+     * MangaUpdates in the background, a card at a time, so the page shows straight away.
+     */
+    private fun fillChapterCounts() {
+        countsJob?.cancel()
+        countsJob = viewModelScope.launch {
+            val todo = _state.value.results.filter { it.count == null && it.kind.mediaKind == com.splishsplash.toonshelf.data.MediaKind.COMIC }
+            for (r in todo) {
+                val n = runCatching { withContext(Dispatchers.IO) { Recommendations.chaptersOut(r) } }.getOrNull() ?: continue
+                _state.value = _state.value.copy(results = _state.value.results.map { if (it.key == r.key) it.copy(count = n) else it })
+                kotlinx.coroutines.delay(250)
+            }
+        }
+    }
+
     private fun hidden(): Set<String> = c.prefs.recsHidden.value
 
     private fun keep(r: Rec, f: Filters): Boolean =
@@ -123,6 +142,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
                 },
                 { e -> UiState(loading = false, error = if (e is java.io.IOException) Http.explain(e, "the recommendations") else "Couldn't load recommendations.") },
             )
+            fillChapterCounts()
         }
     }
 
@@ -138,6 +158,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
                 { (list, more) -> s.copy(results = (s.results + list).distinctBy { it.key }, hasMore = more, loadingMore = false) },
                 { s.copy(loadingMore = false, hasMore = false) },
             )
+            fillChapterCounts()
         }
     }
 
@@ -278,7 +299,7 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
         LazyVerticalGrid(
             GridCells.Fixed(if (asList) 1 else 2), Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (asList) 10.dp else 14.dp),
         ) {
             // Filters.
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -313,7 +334,10 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
             }
             st.error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }) { Text(e, color = cs.onSurfaceVariant) } }
             items(st.results, key = { it.key }) { r ->
-                if (asList) RecRow(r, plan, onOpen = { details = r }, onAdd = { added(r) }, onHide = { vm.hide(r) })
+                if (asList) Column {
+                    RecRow(r, plan, onOpen = { details = r }, onAdd = { added(r) }, onHide = { vm.hide(r) })
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 10.dp), color = cs.outlineVariant)
+                }
                 else RecPoster(r, onOpen = { details = r }, onAdd = { added(r) }, onHide = { vm.hide(r) })
             }
             if (st.hasMore && !st.loading) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -374,19 +398,27 @@ private fun Badges(r: Rec, modifier: Modifier = Modifier) {
     }
 }
 
-/** A poster: the picture (tap for details), its title, + Plan and ✕. */
+/** A poster: the picture (tap for details) with ✕ (not for me) and + (plan to read / watch) on it, then its title. */
 @Composable
 private fun RecPoster(r: Rec, onOpen: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen)) {
             CoverImage(r.title, r.cover, Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), initialsSize = 22)
             Badges(r, Modifier.matchParentSize())
+            // ✕ top left, + bottom right: big enough to tap, out of the way of the badges.
+            Box(
+                Modifier.align(Alignment.TopStart).padding(6.dp).size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.Black.copy(alpha = 0.6f)).clickable(onClick = onHide),
+                contentAlignment = Alignment.Center,
+            ) { Text("✕", color = Color.White, fontWeight = FontWeight.Bold) }
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(cs.primary).clickable(onClick = onAdd),
+                contentAlignment = Alignment.Center,
+            ) { Text("+", color = cs.onPrimary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         }
         Text(r.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            ToonButton(onClick = onAdd, small = true, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("+ Plan", maxLines = 1) }
-            TextButton(onClick = onHide, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕") }
-        }
     }
 }
 

@@ -220,6 +220,47 @@ object Recommendations {
         Http.request(MetaSource.ANILIST, "https://graphql.anilist.co", "POST", JSONObject().put("query", query).toString())
             ?: throw IOException("AniList didn't answer")
 
+    // ================================================================== chapter counts (MangaUpdates)
+
+    /** Chapters out so far for ongoing series AniList leaves blank, by suggestion key; kept while the app runs. */
+    private val chapterCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * MangaUpdates search results → the series that is this suggestion: the same title (any of its
+     * titles), and a comic, not a novel. Null when none matches closely enough.
+     */
+    fun pickSeries(json: String, r: Rec): Long? {
+        val results = JSONObject(json).optJSONArray("results") ?: return null
+        val mine = (listOf(r.title) + r.altTitles).map(TitleKeys::normalize).filter { it.isNotEmpty() }.toSet()
+        val types = when (r.kind) { Kind.MANHWA -> setOf("manhwa"); Kind.MANHUA -> setOf("manhua"); else -> setOf("manga") }
+        // "Overgeared (Team Argo)": MangaUpdates tells same-named series apart in brackets.
+        fun bare(t: String) = TitleKeys.normalize(t.replace(Regex("\\s*\\([^)]*\\)\\s*$"), ""))
+        return (0 until results.length()).mapNotNull { results.optJSONObject(it)?.optJSONObject("record") }
+            .filter { it.optString("type").lowercase() !in setOf("novel", "doujinshi") }
+            .filter { TitleKeys.normalize(it.optString("title")) in mine || bare(it.optString("title")) in mine }
+            // Same kind of comic first, then the one that started the same year (two "Overgeared" manhwa: 2017 and 2020).
+            .sortedWith(
+                compareByDescending<JSONObject> { it.optString("type").lowercase() in types }
+                    .thenBy { rec -> r.year?.let { y -> rec.optString("year").take(4).toIntOrNull()?.let { kotlin.math.abs(it - y) } } ?: 99 }
+                    .thenByDescending { TitleKeys.normalize(it.optString("title")) in mine }
+            )
+            .firstOrNull()?.optLong("series_id")?.takeIf { it > 0 }
+    }
+
+    /** /series/{id} → the latest chapter out ("161"). */
+    fun parseLatest(json: String): Int? = JSONObject(json).optDouble("latest_chapter", Double.NaN).takeIf { !it.isNaN() && it > 0 }?.toInt()
+
+    /** The chapters out so far for [r] (an ongoing comic): from MangaUpdates, two small requests, remembered. */
+    @Throws(IOException::class)
+    fun chaptersOut(r: Rec): Int? {
+        chapterCache[r.key]?.let { return it.takeIf { n -> n > 0 } }
+        val body = JSONObject().put("search", r.title).put("perpage", 8).toString()
+        val id = Http.request(MetaSource.MANGAUPDATES, "https://api.mangaupdates.com/v1/series/search", "POST", body)?.let { pickSeries(it, r) }
+        val n = id?.let { Http.request(MetaSource.MANGAUPDATES, "https://api.mangaupdates.com/v1/series/$it")?.let(::parseLatest) }
+        chapterCache[r.key] = n ?: 0
+        return n
+    }
+
     // ================================================================== TMDB (TV shows, movies)
 
     private const val IMG = "https://image.tmdb.org/t/p/w500"
