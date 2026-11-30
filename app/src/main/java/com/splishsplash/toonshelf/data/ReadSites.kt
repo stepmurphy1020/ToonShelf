@@ -51,6 +51,12 @@ data class ReadSite(val name: String, val address: String) {
             return INFO_HOSTS.none { h == it || h.endsWith(".$it") }
         }
 
+        /** A page on an info database (AniList, MyAnimeList…; not MangaDex, which people read on). */
+        fun isInfoPage(link: String?): Boolean {
+            val h = link?.trim()?.takeIf { it.isNotEmpty() }?.let(::host) ?: return false
+            return INFO_HOSTS.filter { it != "mangadex.org" }.any { h == it || h.endsWith(".$it") }
+        }
+
         fun encode(list: List<ReadSite>): String = JSONArray(list.map { JSONObject().put("name", it.name).put("address", it.address) }).toString()
 
         fun decode(json: String?): List<ReadSite> = runCatching {

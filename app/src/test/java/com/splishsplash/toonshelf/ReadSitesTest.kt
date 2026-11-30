@@ -28,4 +28,10 @@ class ReadSitesTest {
         assertEquals(true, ReadSite.isReadingLink("https://another.example.org/read/1", emptyList()))
         assertEquals(false, ReadSite.isReadingLink(null, mine))
     }
+
+    @Test fun infoPagesAreNotShownAsTheLink() {
+        assertEquals(true, ReadSite.isInfoPage("https://anilist.co/manga/1"))
+        assertEquals(false, ReadSite.isInfoPage("https://mangadex.org/title/1"))
+        assertEquals(false, ReadSite.isInfoPage("https://reader.example.net/x"))
+    }
 }

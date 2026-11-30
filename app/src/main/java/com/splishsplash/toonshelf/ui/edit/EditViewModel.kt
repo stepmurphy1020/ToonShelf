@@ -73,7 +73,9 @@ data class EditForm(
         fun from(c: Comic) = EditForm(
             id = c.id, kind = c.kind, title = c.title, alts = c.altTitles, status = c.status, type = c.type,
             chapter = c.chapter?.let(::formatNumber).orEmpty(), total = c.totalChapters?.toString().orEmpty(),
-            score = c.score, coverUri = c.coverUri, link = c.link.orEmpty(), review = c.review,
+            score = c.score, coverUri = c.coverUri, review = c.review,
+            // An AniList / MyAnimeList page isn't where you read it: leave the Link box for that.
+            link = c.link?.takeUnless(com.splishsplash.toonshelf.data.ReadSite::isInfoPage).orEmpty(),
             links = c, addedAt = c.addedAt, extraChapters = c.extraChapters,
         )
     }
@@ -99,7 +101,11 @@ sealed interface SaveOutcome {
     data class Collision(val existing: List<Comic>) : SaveOutcome
 }
 
-class EditViewModel(private val c: AppContainer, private val editId: Long, startKind: MediaKind = MediaKind.COMIC) : ViewModel() {
+class EditViewModel(private val c: AppContainer, private val editId: Long, startKind: MediaKind = MediaKind.COMIC, val findOnly: Boolean = false) : ViewModel() {
+    /** Find-online mode: set when a result was picked, so the screen saves and closes. */
+    private val _picked = MutableStateFlow(false)
+    val picked: StateFlow<Boolean> = _picked.asStateFlow()
+
     private val _form = MutableStateFlow(EditForm(kind = startKind))
     val form: StateFlow<EditForm> = _form.asStateFlow()
 
@@ -125,6 +131,7 @@ class EditViewModel(private val c: AppContainer, private val editId: Long, start
         if (editId != 0L) viewModelScope.launch {
             c.repository.get(editId)?.let { _form.value = EditForm.from(it) }
             _loaded.value = true
+            if (findOnly) openSearch()
         }
     }
 
@@ -225,6 +232,7 @@ class EditViewModel(private val c: AppContainer, private val editId: Long, start
         }
         c.enricher.resolved(_form.value.id)
         closeSearch()
+        if (findOnly) _picked.value = true
     }
 
     // ------------------------------------------------------------------ Save

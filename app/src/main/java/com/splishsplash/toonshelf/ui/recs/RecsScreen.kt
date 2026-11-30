@@ -1,5 +1,9 @@
 package com.splishsplash.toonshelf.ui.recs
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -68,6 +72,9 @@ import kotlinx.coroutines.withContext
 /** Recommendations for the Read or Watch tab: "For you" from what you liked, or AniList / TMDB filtered your way. */
 class RecsViewModel(private val c: AppContainer, val section: Section) : ViewModel() {
     val kinds: List<Kind> = Kind.entries.filter { it.mediaKind.section == section }
+
+    /** Your reading sites (Settings › Where you read): the panel's "Read on …" searches the first. */
+    val readSites = c.prefs.readSites
 
     data class UiState(
         val loading: Boolean = true,
@@ -253,14 +260,28 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
     }
 
-    Scaffold(containerColor = cs.background, topBar = { BackBar("Recommendations", onBack) }) { pad ->
+    var asList by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var details by remember { mutableStateOf<Rec?>(null) }
+    val sites by vm.readSites.collectAsStateWithLifecycle()
+    fun added(r: Rec) = vm.add(r) { t -> Toast.makeText(context, "$t added to $plan", Toast.LENGTH_SHORT).show() }
+
+    Scaffold(containerColor = cs.background, topBar = {
+        BackBar("Recommendations", onBack) {
+            androidx.compose.material3.IconButton(onClick = { asList = !asList }) {
+                androidx.compose.material3.Icon(
+                    if (asList) com.splishsplash.toonshelf.ui.components.ShelfIcons.Grid else com.splishsplash.toonshelf.ui.components.ShelfIcons.Sets,
+                    if (asList) "Show as posters" else "Show as a list",
+                )
+            }
+        }
+    }) { pad ->
         LazyVerticalGrid(
-            GridCells.Fixed(2), Modifier.fillMaxSize().padding(pad),
+            GridCells.Fixed(if (asList) 1 else 2), Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Filters.
-            item(span = { GridItemSpan(2) }) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     @Composable fun row(content: @Composable () -> Unit) = LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() } } }
                     row {
@@ -287,33 +308,31 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
                     st.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.tertiary) }
                 }
             }
-            if (st.loading) item(span = { GridItemSpan(2) }) {
+            if (st.loading) item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
-            st.error?.let { e -> item(span = { GridItemSpan(2) }) { Text(e, color = cs.onSurfaceVariant) } }
+            st.error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }) { Text(e, color = cs.onSurfaceVariant) } }
             items(st.results, key = { it.key }) { r ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CoverImage(r.title, r.cover, Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { open(r.link) }, shape = RoundedCornerShape(10.dp), initialsSize = 22)
-                    Text(r.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOfNotNull(r.kind.label.removeSuffix("s"), r.status, r.year?.toString(), r.score?.let { "${it / 10.0}★" }).joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (r.genres.isNotEmpty()) Text(r.genres.take(3).joinToString(", "), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (r.because.isNotEmpty()) Text("Because you liked " + r.because.take(2).joinToString(" & "), style = MaterialTheme.typography.labelSmall, color = cs.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ToonButton(onClick = { vm.add(r) { t -> Toast.makeText(context, "$t added to $plan", Toast.LENGTH_SHORT).show() } }, small = true, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("+ $plan", maxLines = 1) }
-                        TextButton(onClick = { vm.hide(r) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Not for me", style = MaterialTheme.typography.labelSmall) }
-                    }
-                }
+                if (asList) RecRow(r, plan, onOpen = { details = r }, onAdd = { added(r) }, onHide = { vm.hide(r) })
+                else RecPoster(r, onOpen = { details = r }, onAdd = { added(r) }, onHide = { vm.hide(r) })
             }
-            if (st.hasMore && !st.loading) item(span = { GridItemSpan(2) }) {
+            if (st.hasMore && !st.loading) item(span = { GridItemSpan(maxLineSpan) }) {
                 LaunchedEffect(st.results.size) { vm.loadMore() }
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                     if (st.loadingMore) CircularProgressIndicator() else ToonButton(onClick = vm::loadMore, kind = ButtonKind.OUTLINED, small = true) { Text("More") }
                 }
             }
         }
+    }
+
+    details?.let { r ->
+        RecDetails(
+            r, plan, readOn = sites.firstOrNull().takeIf { r.kind.mediaKind == com.splishsplash.toonshelf.data.MediaKind.COMIC },
+            onDismiss = { details = null },
+            onOpen = { open(it) },
+            onAdd = { added(r); details = null },
+            onHide = { vm.hide(r); details = null },
+        )
     }
 
     if (genreDialog) {
@@ -329,5 +348,109 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
             confirmButton = { ToonButton(onClick = { genreDialog = false; vm.setFilters(f.copy(genres = picked)) }, small = true) { Text("Show") } },
             dismissButton = { TextButton(onClick = { picked = emptySet() }) { Text("None") } },
         )
+    }
+}
+
+
+/** "8.6★" and "120 ch" / "24 ep" over a picture. */
+@Composable
+private fun Badges(r: Rec, modifier: Modifier = Modifier) {
+    Box(modifier) {
+        r.score?.let {
+            Text(
+                "${"%.1f".format(it / 10.0)}★", Modifier.align(Alignment.TopEnd).padding(6.dp)
+                    .background(Color(0xFFFFC83D), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFF1A1A1A),
+            )
+        }
+        r.count?.let { n ->
+            Text(
+                "$n ${if (r.kind.mediaKind == com.splishsplash.toonshelf.data.MediaKind.COMIC) "ch" else "ep"}",
+                Modifier.align(Alignment.BottomStart).padding(6.dp)
+                    .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White,
+            )
+        }
+    }
+}
+
+/** A poster: the picture (tap for details), its title, + Plan and ✕. */
+@Composable
+private fun RecPoster(r: Rec, onOpen: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen)) {
+            CoverImage(r.title, r.cover, Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), initialsSize = 22)
+            Badges(r, Modifier.matchParentSize())
+        }
+        Text(r.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            ToonButton(onClick = onAdd, small = true, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("+ Plan", maxLines = 1) }
+            TextButton(onClick = onHide, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕") }
+        }
+    }
+}
+
+/** A row: small picture (tap for details), title and one short line, + Plan and ✕. */
+@Composable
+private fun RecRow(r: Rec, plan: String, onOpen: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(78.dp).clip(RoundedCornerShape(8.dp))) {
+            CoverImage(r.title, r.cover, Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), initialsSize = 16)
+            Badges(r, Modifier.matchParentSize())
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(r.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(r.kind.label.removeSuffix("s"), r.status, r.year?.toString()).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                ToonButton(onClick = onAdd, small = true, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("+ $plan", maxLines = 1) }
+                TextButton(onClick = onHide) { Text("Not for me") }
+            }
+        }
+    }
+}
+
+/** Everything about one suggestion, with what you can do: read it, plan it, wave it away, or see its page. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun RecDetails(
+    r: Rec, plan: String, readOn: com.splishsplash.toonshelf.data.ReadSite?,
+    onDismiss: () -> Unit, onOpen: (String?) -> Unit, onAdd: () -> Unit, onHide: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.width(130.dp).clip(RoundedCornerShape(10.dp))) {
+                    CoverImage(r.title, r.cover, Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), initialsSize = 22)
+                    Badges(r, Modifier.matchParentSize())
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(r.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    r.altTitles.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    Text(listOfNotNull(r.kind.label.removeSuffix("s"), r.status, r.year?.toString()).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                    if (r.genres.isNotEmpty()) Text(r.genres.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            }
+            if (r.because.isNotEmpty()) Text("Because you liked " + r.because.take(3).joinToString(", "), style = MaterialTheme.typography.bodySmall, color = cs.primary)
+            // Read it: on your main reading site, searched for its title.
+            if (readOn != null) ToonButton(onClick = { onOpen(readOn.searchUrl(r.title)) }, modifier = Modifier.fillMaxWidth()) { Text("Read on ${readOn.name}") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToonButton(onClick = onAdd, modifier = Modifier.weight(1f), kind = if (readOn != null) ButtonKind.OUTLINED else ButtonKind.PRIMARY) { Text("+ $plan") }
+                ToonButton(onClick = onHide, modifier = Modifier.weight(1f), kind = ButtonKind.OUTLINED) { Text("Not for me") }
+            }
+            r.link?.let { link ->
+                TextButton(onClick = { onOpen(link) }) { Text(if (link.contains("anilist.co")) "Open on AniList" else if (link.contains("themoviedb")) "Open on TMDB" else "Open its page") }
+            }
+            r.overview?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            if (readOn == null && r.kind.mediaKind == com.splishsplash.toonshelf.data.MediaKind.COMIC) Text(
+                "Add the sites you read on in Settings › Where you read to get a Read on … button here.",
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            )
+        }
     }
 }

@@ -59,6 +59,11 @@ fun Comic.stampDates(before: Comic?, now: Long = System.currentTimeMillis()): Co
             (c.status == ReadStatus.COMPLETED && before != null && before.status != ReadStatus.COMPLETED))
     ) c = c.copy(startedAt = now)
     if (c.completedAt == null && c.status == ReadStatus.COMPLETED && before != null && before.status != ReadStatus.COMPLETED) c = c.copy(completedAt = now)
+    // Marked Completed: you've read / watched to the end, so the counter goes there too (the total, else the latest out).
+    if (c.kind.hasProgress && c.status == ReadStatus.COMPLETED && before != null && before.status != ReadStatus.COMPLETED) {
+        val end = listOfNotNull(c.totalChapters?.toDouble(), c.latestRelease).maxOrNull()
+        if (end != null && (c.chapter ?: 0.0) < end) c = c.copy(chapter = end)
+    }
     return c
 }
 

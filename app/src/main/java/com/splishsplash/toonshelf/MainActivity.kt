@@ -425,20 +425,23 @@ fun ToonShelfNav() {
                 vm = containerViewModel("detail-$id") { DetailViewModel(it, id) },
                 onBack = { nav.back() },
                 onEdit = { nav.navigate("edit?id=$it") },
+                onFindOnline = { nav.navigate("edit?id=$it&find=true") },
                 onOpen = { other -> nav.swap("detail/$other") },
             )
         }
         composable(
-            "edit?id={id}&kind={kind}",
+            "edit?id={id}&kind={kind}&find={find}",
             arguments = listOf(
                 navArgument("id") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("kind") { type = NavType.StringType; defaultValue = "COMIC" },
+                navArgument("find") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { entry ->
             val id = entry.arguments?.getLong("id") ?: 0L
             val kind = MediaKind.fromName(entry.arguments?.getString("kind"))
+            val find = entry.arguments?.getBoolean("find") ?: false
             EditScreen(
-                vm = containerViewModel("edit-$id-$kind") { EditViewModel(it, id, kind) },
+                vm = containerViewModel("edit-$id-$kind-$find") { EditViewModel(it, id, kind, findOnly = find) },
                 onClose = { nav.back() },
                 onSaved = { savedId ->
                     nav.back()

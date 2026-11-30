@@ -68,7 +68,8 @@ object Recommendations {
             title = title, kind = kind.mediaKind, altTitles = altTitles.filter { it != title },
             type = when (kind) { Kind.MANHWA -> ComicType.MANHWA; Kind.MANHUA -> ComicType.MANHUA; Kind.MANGA -> ComicType.MANGA; else -> null },
             status = ReadStatus.PLAN_TO_READ, totalChapters = count, coverUrl = cover, coverUri = cover, genres = genres,
-            link = link, anilistId = anilistId, malId = malId, tmdbId = tmdbId,
+            // [link] is its AniList / TMDB page: info, not where you read or watch it, so it isn't saved as the link.
+            anilistId = anilistId, malId = malId, tmdbId = tmdbId,
         )
     }
 
@@ -129,7 +130,7 @@ object Recommendations {
 
     // ================================================================== AniList (comics, anime)
 
-    private const val FIELDS = "id idMal title { english romaji native } synonyms countryOfOrigin format status(version: 2) chapters episodes averageScore genres coverImage { extraLarge large } siteUrl startDate { year }"
+    private const val FIELDS = "id idMal title { english romaji native } synonyms countryOfOrigin format status(version: 2) chapters episodes averageScore genres coverImage { extraLarge large } siteUrl startDate { year } description(asHtml: false)"
 
     private fun statusLabel(s: String?): String? = Status.entries.firstOrNull { it.anilist == s }?.label
 
@@ -156,6 +157,7 @@ object Recommendations {
             count = (if (kind == Kind.ANIME) o.optInt("episodes") else o.optInt("chapters")).takeIf { it > 0 },
             year = o.optJSONObject("startDate")?.optInt("year")?.takeIf { it > 0 }, link = s(o, "siteUrl"),
             anilistId = o.optInt("id").takeIf { it > 0 }, malId = o.optInt("idMal").takeIf { it > 0 }, because = because, weight = weight,
+            overview = s(o, "description")?.let(::plain),
         )
     }
 
@@ -169,6 +171,10 @@ object Recommendations {
     }
 
     /** The answer to [forYouQuery] → suggestions, strongest first: liked by more of your titles, and more strongly. */
+    /** AniList descriptions carry a little markup ("<br>", "<i>", "(Source: …)"): plain text, please. */
+    fun plain(s: String): String = s.replace(Regex("(?i)<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "")
+        .replace("&quot;", "\"").replace("&amp;", "&").replace("&#039;", "'").replace(Regex("\n{3,}"), "\n\n").trim()
+
     fun parseForYou(json: String, seeds: List<Comic>): List<Rec> {
         val data = JSONObject(json).optJSONObject("data") ?: return emptyList()
         val byKey = LinkedHashMap<String, Rec>()

@@ -2,6 +2,7 @@
 
 package com.splishsplash.toonshelf.ui.edit
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -118,6 +119,13 @@ fun EditScreen(
             is SaveOutcome.Saved -> onSaved(r.id)
             else -> Unit
         }
+    }
+    // Find online from a title's page: picking a result saves it; closing the search goes back.
+    if (vm.findOnly) {
+        val picked by vm.picked.collectAsStateWithLifecycle()
+        LaunchedEffect(picked) { if (picked) save(force = true) }
+        var opened by remember { mutableStateOf(false) }
+        LaunchedEffect(search) { if (search != null) opened = true else if (opened && !picked) onClose() }
     }
 
     Scaffold(

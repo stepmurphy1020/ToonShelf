@@ -2,6 +2,7 @@
 
 package com.splishsplash.toonshelf.ui.detail
 
+import com.splishsplash.toonshelf.data.TitleKeys
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
@@ -176,6 +177,12 @@ class DetailViewModel(private val c: AppContainer, val id: Long) : ViewModel() {
 
     /** Changes one thing about the entry, right from its page. */
     fun edit(change: (Comic) -> Comic) = viewModelScope.launch { c.repository.get(id)?.let { c.repository.update(change(it)) } }
+
+    /** A cover picked from your gallery, copied into the app. */
+    fun setCoverFrom(uri: android.net.Uri) = viewModelScope.launch {
+        val path = c.repository.copyCover(uri) ?: return@launch
+        edit { it.copy(coverUri = path) }
+    }
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
         c.repository.get(id)?.let { c.repository.delete(it) }
         c.enricher.resolved(id)
@@ -190,7 +197,7 @@ sealed interface DetailState {
 }
 
 @Composable
-fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit, onOpen: (Long) -> Unit = {}) {
+fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit, onOpen: (Long) -> Unit = {}, onFindOnline: (Long) -> Unit = onEdit) {
     val state by vm.comic.collectAsStateWithLifecycle()
     val finish by vm.finish.collectAsStateWithLifecycle()
     val place by vm.place.collectAsStateWithLifecycle()
@@ -207,14 +214,13 @@ fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit
                 title = {},
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
-                    IconButton(onClick = { onEdit(vm.id) }) { Icon(Icons.Default.Edit, "Edit") }
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") }
                 },
             )
         },
     ) { pad ->
         val comic = (state as? DetailState.Loaded)?.comic ?: return@Scaffold
-        DetailBody(comic, place, seasons, vm, onOpen, Modifier.padding(top = pad.calculateTopPadding()))
+        DetailBody(comic, place, seasons, vm, onOpen, { onFindOnline(vm.id) }, Modifier.padding(top = pad.calculateTopPadding()))
     }
 
     if (confirmDelete) {
@@ -242,12 +248,16 @@ data class ShelfPlace(val number: Int, val completed: Int, val total: Int)
  * draws the pieces in its own style (see Themed.kt).
  */
 @Composable
-private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comic, Int>>, vm: DetailViewModel, onOpen: (Long) -> Unit, modifier: Modifier) {
+private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comic, Int>>, vm: DetailViewModel, onOpen: (Long) -> Unit, onFindOnline: () -> Unit, modifier: Modifier) {
+    val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.setCoverFrom(uri)
+    }
     val context = LocalContext.current
     var statusMenu by remember { mutableStateOf(false) }
     var extrasDialog by remember { mutableStateOf(false) }
     // Which piece is being edited in place: "title", "progress", "score", "review", "type", "link", "started", "completed".
     var editing by remember { mutableStateOf<String?>(null) }
+    var editingAlt by remember { mutableStateOf<String?>(null) }
     val statusColor = LocalStatusColors.current.of(comic.status)
     val style = LocalToonStyle.current
     val cs = MaterialTheme.colorScheme
@@ -277,7 +287,8 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             Box(Modifier.weight(0.42f)) {
                 CoverImage(
                     comic.title, comic.coverUri,
-                    Modifier.fillMaxWidth().hardShadow(RoundedCornerShape(style.thumbRadius), style.coverShadow, style.shadowColor),
+                    Modifier.fillMaxWidth().hardShadow(RoundedCornerShape(style.thumbRadius), style.coverShadow, style.shadowColor)
+                        .clip(RoundedCornerShape(style.thumbRadius)).clickable { editing = "cover" },
                     shape = RoundedCornerShape(style.thumbRadius), border = style.coverOutline, initialsSize = 30,
                 )
                 if (comic.score != null) ThemedStamp("${formatScore(comic.score)}!", Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp))
@@ -331,7 +342,7 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             ThemedPanel(Modifier.weight(1f).fillMaxHeight(), tilt = 0.6f) {
                 ThemedHeading("Key info")
                 ThemedKeyLine("Status", comic.status.labelFor(comic.kind), modifier = Modifier.clickable { statusMenu = true })
-                ThemedKeyLine("Type", typeLabel + if (comic.kind == MediaKind.COMIC) " ✎" else "", modifier = Modifier.clickable(enabled = comic.kind == MediaKind.COMIC) { editing = "type" })
+                ThemedKeyLine("Type", "$typeLabel ✎", modifier = Modifier.clickable { editing = if (comic.kind == MediaKind.COMIC) "type" else "kind" })
                 if (comic.kind.hasProgress) ThemedKeyLine(
                     "Total", (comic.totalChapters?.let { "$it ${comic.kind.unit.lowercase()}" } ?: "–") + " ✎",
                     modifier = Modifier.clickable { editing = "progress" },
@@ -387,16 +398,19 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             } else Text("Movies have no counter: set the status to Watched.", color = cs.onSurfaceVariant)
         }
 
-        // Titles and genres.
+        // Titles and genres: tap to change; Find online links it to the databases and fills in what's missing.
         ThemedPanel {
             ThemedHeading("Titles", "${comic.altTitles.size + 1}")
-            ThemedKeyLine("Title", comic.title)
-            comic.altTitles.forEach { ThemedKeyLine("Also", it) }
-            if (comic.genres.isNotEmpty()) {
-                ThemedHeading("Genres")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    comic.genres.forEach { ThemedPill(it, cs.secondaryContainer, cs.onSecondaryContainer) }
-                }
+            ThemedKeyLine("Title", comic.title + " ✎", modifier = Modifier.clickable { editing = "title" })
+            comic.altTitles.forEach { alt -> ThemedKeyLine("Also", "$alt ✎", modifier = Modifier.clickable { editingAlt = alt }) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { editing = "alt" }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("+ Another title") }
+                TextButton(onClick = onFindOnline, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Find online") }
+            }
+            Box(Modifier.clip(RoundedCornerShape(6.dp)).clickable { editing = "genres" }) { ThemedHeading("Genres ✎") }
+            if (comic.genres.isEmpty()) Text("None yet. Tap Genres to add some.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                comic.genres.forEach { ThemedPill(it, cs.secondaryContainer, cs.onSecondaryContainer) { editing = "genres" } }
             }
         }
 
@@ -442,6 +456,20 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
 
     if (extrasDialog) ExtrasDialog(comic.extraChapters, onDismiss = { extrasDialog = false }) { vm.setExtras(it); extrasDialog = false }
 
+    editingAlt?.let { alt ->
+        AlertDialog(
+            onDismissRequest = { editingAlt = null },
+            title = { Text(alt) },
+            text = { Text("Use it as the main title, or remove it.") },
+            confirmButton = {
+                ToonButton(onClick = {
+                    vm.edit { it.copy(title = alt, altTitles = TitleKeys.dedupe(listOf(it.title) + it.altTitles - alt, alt)) }; editingAlt = null
+                }, small = true) { Text("Make main title") }
+            },
+            dismissButton = { TextButton(onClick = { vm.edit { it.copy(altTitles = it.altTitles - alt) }; editingAlt = null }) { Text("Remove") } },
+        )
+    }
+
     // In-place edits.
     val close = { editing = null }
     when (editing) {
@@ -461,8 +489,66 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             "Type", com.splishsplash.toonshelf.data.ComicType.entries, comic.type, { it.label }, close, noneLabel = "None",
         ) { t -> vm.edit { it.copy(type = t) }; close() }
         "started" -> com.splishsplash.toonshelf.ui.components.DateEditDialog(comic.startedAt, close) { d -> vm.edit { it.copy(startedAt = d) }; close() }
+        "alt" -> com.splishsplash.toonshelf.ui.components.TextEditDialog("Another title", null, close) { t ->
+            if (t != null) vm.edit { it.copy(altTitles = TitleKeys.dedupe(it.altTitles + t, it.title)) }; close()
+        }
+        "genres" -> GenresDialog(comic.genres, onDismiss = close) { g -> vm.edit { it.copy(genres = g) }; close() }
+        "kind" -> com.splishsplash.toonshelf.ui.components.ChoiceDialog(
+            "What is it?", MediaKind.entries.filter { it.section == comic.kind.section }, comic.kind, { it.label }, close,
+        ) { k ->
+            // Switching what it is drops the online links, since each site's ids belong to one kind.
+            if (k != null && k != comic.kind) vm.edit {
+                it.copy(kind = k, type = null, anilistId = null, mangadexId = null, mangaUpdatesId = null, kitsuId = null, malId = null, tmdbId = null, tvmazeId = null)
+            }
+            close()
+        }
+        "cover" -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Cover") },
+            text = { Text("Pick a picture from your phone, paste a picture link, or remove it.") },
+            confirmButton = {
+                ToonButton(onClick = { close(); gallery.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }, small = true) { Text("From gallery") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { editing = "coverUrl" }) { Text("Picture link") }
+                    if (comic.coverUri != null) TextButton(onClick = { vm.edit { it.copy(coverUri = null) }; close() }) { Text("Remove") }
+                }
+            },
+        )
+        "coverUrl" -> com.splishsplash.toonshelf.ui.components.TextEditDialog("Picture link", null, close, KeyboardType.Uri) { t ->
+            if (t != null) vm.edit { it.copy(coverUri = t, coverUrl = t) }; close()
+        }
         "completed" -> com.splishsplash.toonshelf.ui.components.DateEditDialog(comic.completedAt, close) { d -> vm.edit { it.copy(completedAt = d) }; close() }
     }
+}
+
+/** Genres: tap one to drop it, type to add one. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun GenresDialog(current: List<String>, onDismiss: () -> Unit, onSave: (List<String>) -> Unit) {
+    var list by remember { mutableStateOf(current) }
+    var typed by remember { mutableStateOf("") }
+    val common = listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Romance", "Isekai", "Martial Arts", "Slice of Life", "Mystery", "Horror", "Sci-Fi", "Sports", "Supernatural", "Thriller")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Genres") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (list + common.filter { it !in list }).forEach { g ->
+                        com.splishsplash.toonshelf.ui.components.ToonChip(selected = g in list, onClick = { list = if (g in list) list - g else list + g }, label = g)
+                    }
+                }
+                OutlinedTextField(
+                    typed, { typed = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Another genre") },
+                    trailingIcon = { if (typed.isNotBlank()) TextButton(onClick = { list = (list + typed.trim()).distinct(); typed = "" }) { Text("Add") } },
+                )
+            }
+        },
+        confirmButton = { ToonButton(onClick = { onSave(list) }, small = true) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** The page you read or watch it on, typed or pasted (after finding it with "Find on…"). */
