@@ -71,4 +71,15 @@ class RecommendationsTest {
         val seeds = S.seeds(listOf(c(5.0).copy(id = 1), c(250.0).copy(id = 2), c(60.0).copy(id = 3)), 12) { it.anilistId }
         assertEquals(listOf(2L, 3L), seeds.map { it.id })
     }
+
+    @Test fun theRightSeriesGivesTheChapterCount() {
+        val r = Recommendations.Rec("anilist:1", Kind.MANHWA, "Overgeared", emptyList(), null, "Ongoing", 80, emptyList(), null, 2020, null)
+        val results = """{"results":[
+            {"record":{"series_id":70540119793,"title":"Overgeared","type":"Manhwa","year":"2017"}},
+            {"record":{"series_id":40462659965,"title":"Overgeared (Novel)","type":"Novel","year":"2014"}},
+            {"record":{"series_id":20429731215,"title":"Overgeared (Team Argo)","type":"Manhwa","year":"2020"}}]}"""
+        assertEquals(20429731215L, Recommendations.pickSeries(results, r))
+        assertEquals(161, Recommendations.parseLatest("""{"title":"SSS-Class Revival Hunter","latest_chapter":161}"""))
+        assertEquals(null, Recommendations.pickSeries("""{"results":[{"record":{"series_id":1,"title":"Something Else","type":"Manhwa"}}]}""", r))
+    }
 }
