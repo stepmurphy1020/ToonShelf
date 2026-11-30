@@ -42,7 +42,25 @@ data class Comic(
     val newReleaseAt: Long? = null,
     /** What was found, for the badge and notification: "Ch. 312", "S2 E5". */
     val releaseNote: String? = null,
+    /** When you started it: set when it first becomes Reading / Watching (or you log progress), editable. */
+    val startedAt: Long? = null,
+    /** When you finished it: set when it becomes Completed, editable. */
+    val completedAt: Long? = null,
 )
+
+/**
+ * Fills in the started / completed dates when the status moves on: started the first time it's
+ * Reading (or progress is logged), completed when it's marked Completed. Dates you set stay.
+ */
+fun Comic.stampDates(before: Comic?, now: Long = System.currentTimeMillis()): Comic {
+    var c = this
+    val progressed = (c.chapter ?: 0.0) > (before?.chapter ?: 0.0)
+    if (c.startedAt == null && ((c.status == ReadStatus.READING && before?.status != ReadStatus.READING) || progressed ||
+            (c.status == ReadStatus.COMPLETED && before != null && before.status != ReadStatus.COMPLETED))
+    ) c = c.copy(startedAt = now)
+    if (c.completedAt == null && c.status == ReadStatus.COMPLETED && before != null && before.status != ReadStatus.COMPLETED) c = c.copy(completedAt = now)
+    return c
+}
 
 /** "45", "45.5" — chapters print without a trailing ".0". */
 fun formatNumber(value: Double): String =

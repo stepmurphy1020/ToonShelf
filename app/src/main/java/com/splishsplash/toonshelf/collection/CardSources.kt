@@ -113,19 +113,35 @@ class PokemonCards : CardSource {
         val (rawName, number) = if (m != null && m.groupValues[2].any(Char::isDigit)) m.groupValues[1] to m.groupValues[2] else text.trim() to null
         // The database writes "Muk & Alolan Muk-GX", "Mewtwo-EX"; the wildcard below catches the ending either way.
         val name = rawName.replace(Regex("[\\s-]+(GX|EX|gx)$"), "").trim().ifEmpty { rawName }
+        // Each word on its own (name:*alolan* name:*muk*): any order, and "&", "-" or "." can't break the query.
+        val words = CardWords.words(name).filter { it.length > 1 || it.all(Char::isDigit) }.ifEmpty { CardWords.words(name) }
+        if (words.isEmpty() && number == null) return emptyList()
         val q = buildString {
-            append("name:\"").append(name.replace("\"", "")).append("*\"")
-            number?.let { append(" number:").append(it) }
-        }
+            words.forEach { append("name:*").append(it).append("* ") }
+            number?.let { append("number:").append(it.replace(Regex("[^A-Za-z0-9]"), "")) }
+        }.trim()
         val url = "https://api.pokemontcg.io/v2/cards?q=${Http.enc(q)}&pageSize=60&orderBy=-set.releaseDate"
         val found = try {
-            parseList(Http.fetch("Pokémon TCG API", url) ?: return emptyList())
+            val first = parseList(Http.fetch("Pokémon TCG API", url) ?: return emptyList())
+            if (first.isNotEmpty() || words.isEmpty()) first else {
+                // "flabebe" → Flabébé: the database tells é from e, so ask for each word up to its first
+                // accent-prone vowel ("flab") and keep the names that really match, accents aside.
+                val loose = buildString {
+                    words.forEach { w ->
+                        val cut = (3 until w.length).firstOrNull { w[it] in "aeiou" } ?: w.length
+                        append("name:*").append(w.substring(0, cut)).append("* ")
+                    }
+                    number?.let { append("number:").append(it.replace(Regex("[^A-Za-z0-9]"), "")) }
+                }.trim()
+                parseList(Http.fetch("Pokémon TCG API", "https://api.pokemontcg.io/v2/cards?q=${Http.enc(loose)}&pageSize=60&orderBy=-set.releaseDate") ?: "{}")
+                    .filter { CardWords.matches(name, it.name) }
+            }
         } catch (e: IOException) {
             // The Pokémon TCG API is down or too slow: TCGdex has the same cards, with prices.
-            return runCatching { TcgDex.search(name, number) }.getOrElse { throw e }.let { TcgCsv.fill(it, onlyMissing = true, maxSets = 6) }
+            return runCatching { TcgDex.search(rawName, number) }.getOrElse { throw e }.let { TcgCsv.fill(it, onlyMissing = true, maxSets = 6) }
         }
         // New sets have no prices in this database any more: TCGplayer's fill them in.
-        return TcgCsv.fill(found, onlyMissing = true, maxSets = 6)
+        return TcgCsv.fill(CardWords.rank(rawName, found) { it.name }, onlyMissing = true, maxSets = 6)
     }
 
     override fun lookup(sourceIds: List<String>): Map<String, CardResult> {
@@ -192,7 +208,14 @@ class YgoCards : CardSource {
 
     override fun search(text: String): List<CardResult> {
         val url = "https://db.ygoprodeck.com/api/v7/cardinfo.php?fname=${Http.enc(text.trim())}&num=40&offset=0"
-        return parseList(Http.fetch("YGOPRODeck", url) ?: return emptyList()).take(80)
+        val direct = Http.fetch("YGOPRODeck", url)?.let(::parseList).orEmpty()
+        if (direct.isNotEmpty()) return direct.take(80)
+        // "blue eyes white dragon" (the card is "Blue-Eyes White Dragon"), "magician dark": one word, then all of them.
+        val key = CardWords.keyWord(text) ?: return emptyList()
+        if (CardWords.words(text).size < 2 && key == text.trim().lowercase()) return emptyList()
+        val wide = Http.fetch("YGOPRODeck", "https://db.ygoprodeck.com/api/v7/cardinfo.php?fname=${Http.enc(key)}&num=500&offset=0")
+            ?.let(::parseList).orEmpty()
+        return CardWords.rank(text, wide.filter { CardWords.matches(text, it.name) }) { it.name }.take(80)
     }
 
     /** Source ids are "cardId|SETCODE|rarity"; prices come per printing. */
@@ -243,13 +266,7 @@ class OnePieceCards(private val catalog: OnePieceCatalog) : CardSource {
     override val game = CardGame.ONE_PIECE
     override val minIntervalMs = 0L
 
-    override fun search(text: String): List<CardResult> {
-        val q = text.trim().lowercase()
-        if (q.isEmpty()) return emptyList()
-        return catalog.cards().filter { r ->
-            r.name.lowercase().contains(q) || r.number?.lowercase() == q || r.number?.lowercase()?.startsWith(q) == true
-        }.take(80)
-    }
+    override fun search(text: String): List<CardResult> = Companion.search(catalog.cards(), text)
 
     override fun lookup(sourceIds: List<String>): Map<String, CardResult> {
         val all = catalog.cards(refreshIfStale = true).associateBy { it.sourceId }
@@ -257,8 +274,28 @@ class OnePieceCards(private val catalog: OnePieceCatalog) : CardSource {
     }
 
     companion object {
+        /** "Monkey.D.Luffy", "Ace & Sabo & Luffy" → words: monkey, d, luffy / ace, sabo, luffy. */
+        fun words(s: String): List<String> = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+
+        /**
+         * Every word you typed, in any order ("ace sabo luffy" finds "Ace & Sabo & Luffy"), or a card
+         * number ("OP13-007", "op13"). Exact names first.
+         */
+        fun search(all: List<CardResult>, text: String): List<CardResult> {
+            val q = text.trim().lowercase()
+            if (q.isEmpty()) return emptyList()
+            val want = CardWords.words(q)
+            val compact = q.filter { it.isLetterOrDigit() }
+            return all.filter { r ->
+                val num = r.number?.lowercase()?.filter { it.isLetterOrDigit() }.orEmpty()
+                CardWords.matches(want, listOf(r.name)) || (num.isNotEmpty() && compact.isNotEmpty() && num.startsWith(compact))
+            }.let { CardWords.rank(text, it) { r -> r.name } }.take(80)
+        }
+
         /** Each entry is one printing; "(Parallel)" and similar variants are separate entries. */
-        fun parse(json: String): List<CardResult> {
+        fun parse(json: String): List<CardResult> = parseRows(json).distinctBy { it.sourceId }
+
+        private fun parseRows(json: String): List<CardResult> {
             val rows = JSONArray(json).objects()
             val perSet = rows.groupBy { it.str("set_id") }.mapValues { (_, v) -> v.mapNotNull { it.str("card_set_id") }.distinct().size }
             return rows.mapNotNull { c ->

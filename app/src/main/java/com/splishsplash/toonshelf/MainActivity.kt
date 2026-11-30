@@ -255,6 +255,7 @@ fun ToonShelfNav() {
                 onDelete = {},
                 onOpenBinder = { bid -> nav.navigate("binder/$bid") },
                 onOpenCard = { cid -> nav.swap("card/$cid") },
+                onPreviewCard = { r -> c.cards.preview = r; nav.navigate("card/preview") },
                 preview = r,
             )
         }
@@ -269,6 +270,7 @@ fun ToonShelfNav() {
                 onDelete = { card -> scope.launch { c.cards.delete(card) }; nav.back() },
                 onOpenBinder = { bid -> nav.navigate("binder/$bid") },
                 onOpenCard = { cid -> nav.swap("card/$cid") },
+                onPreviewCard = { r -> c.cards.preview = r; nav.navigate("card/preview") },
             )
         }
         composable(

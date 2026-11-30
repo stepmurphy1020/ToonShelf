@@ -41,7 +41,8 @@ class ComicRepository(
     suspend fun update(comic: Comic, touch: Boolean = true) {
         val old = dao.get(comic.id)
         // Watching a show's new episode clears its "new" badge.
-        val seen = if (old != null && old.chapter != comic.chapter && comic.kind != MediaKind.COMIC) comic.copy(newReleaseAt = null) else comic
+        val seen = (if (old != null && old.chapter != comic.chapter && comic.kind != MediaKind.COMIC) comic.copy(newReleaseAt = null) else comic)
+            .stampDates(old)
         dao.update(seen.copy(altTitles = cleanAlts(seen), updatedAt = if (touch) System.currentTimeMillis() else seen.updatedAt))
         if (old != null && old.coverUri != comic.coverUri) deleteLocalCover(old.coverUri)
         onChanged()
@@ -58,6 +59,7 @@ class ComicRepository(
         val c = dao.get(id) ?: return null
         val next = ((c.chapter ?: 0.0) + delta).coerceAtLeast(0.0)
         val updated = c.copy(chapter = next, updatedAt = System.currentTimeMillis(), newReleaseAt = if (c.kind == MediaKind.COMIC) c.newReleaseAt else null)
+            .stampDates(c)
         dao.update(updated)
         onChanged()
         return updated
@@ -78,7 +80,7 @@ class ComicRepository(
 
     suspend fun setStatus(id: Long, status: ReadStatus) {
         val c = dao.get(id) ?: return
-        dao.update(c.copy(status = status, updatedAt = System.currentTimeMillis()))
+        dao.update(c.copy(status = status, updatedAt = System.currentTimeMillis()).stampDates(c))
         onChanged()
     }
 

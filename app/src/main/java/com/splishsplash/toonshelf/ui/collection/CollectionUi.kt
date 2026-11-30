@@ -217,6 +217,25 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     fun setAlerts(card: Card, above: Double?, below: Double?) = viewModelScope.launch { c.cards.update(card.copy(alertAbove = above, alertBelow = below)) }
     /** Your own price for a card (each); it counts instead of the market price. Null goes back to the market price. */
     fun setMyValue(card: Card, value: Double?) = viewModelScope.launch { c.cards.update(card.copy(manualValue = value)) }
+    /** Saves a change made right on the card's page. */
+    fun saveCard(card: Card) = viewModelScope.launch { c.cards.update(card) }
+
+    suspend fun japaneseVersions(card: Card): List<CardResult> = c.cards.japaneseVersions(card)
+
+    /** Turns your card into the Japanese printing [r]: its set, number, picture, price and language. */
+    fun switchTo(card: Card, r: CardResult) = viewModelScope.launch {
+        val price = r.priceFor(card.finish)
+        val ownPhoto = card.imageUri != null && card.imageUri != card.imageUrl
+        c.cards.update(
+            card.copy(
+                sourceId = r.sourceId, name = r.name, setName = r.setName, setCode = r.setCode, number = r.number,
+                rarity = r.rarity ?: card.rarity, setTotal = r.setTotal ?: card.setTotal, language = "Japanese",
+                imageUrl = r.imageUrl, imageUri = if (ownPhoto) card.imageUri else r.imageUrl,
+                marketPrice = price ?: card.marketPrice, priceUpdatedAt = if (price != null) System.currentTimeMillis() else card.priceUpdatedAt,
+            )
+        )
+    }
+
     fun setTrade(card: Card, on: Boolean) = viewModelScope.launch { c.cards.update(card.copy(forTrade = on)) }
     val shareName: String get() = c.prefs.shareName
     /** Your games (empty = all); a friend's collection shows everything. */
@@ -579,7 +598,8 @@ fun CollectionPane(
                 val q = query.trim().lowercase()
                 val list = sortCards(
                     shownCards.filter { !it.wishlist }.filter { c ->
-                        q.isEmpty() || listOfNotNull(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year).any { it.lowercase().contains(q) }
+                        q.isEmpty() || listOfNotNull(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year).any { it.lowercase().contains(q) } ||
+                            com.splishsplash.toonshelf.collection.CardWords.matches(com.splishsplash.toonshelf.collection.CardWords.words(q), listOf(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year))
                     },
                     CardSort.entries[sort],
                 )

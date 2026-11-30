@@ -125,7 +125,7 @@ fun ExpansionsScreen(vm: ExpansionsViewModel, onBack: () -> Unit, onOpenSet: (Ca
             else {
                 val q = query.trim().lowercase()
                 val shown = list.map { it to Expansions.owned(it, cards) }
-                    .filter { (e, n) -> (!mineOnly || n > 0) && (q.isEmpty() || e.name.lowercase().contains(q) || e.series?.lowercase()?.contains(q) == true || e.id.lowercase() == q) }
+                    .filter { (e, n) -> (!mineOnly || n > 0) && (q.isEmpty() || e.name.lowercase().contains(q) || e.series?.lowercase()?.contains(q) == true || e.id.lowercase() == q || com.splishsplash.toonshelf.collection.CardWords.matches(com.splishsplash.toonshelf.collection.CardWords.words(q), listOf(e.name, e.series))) }
                 if (list.isEmpty()) item { Text("Couldn't load the set list. Check your connection and try again.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 else if (shown.isEmpty()) item { Text(if (mineOnly) "You don't have cards from any ${game.label} set yet." else "No sets match.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(shown, key = { it.first.game.name + it.first.id }) { (e, owned) -> SetRowCard(e, owned) { onOpenSet(e.game, e.id) } }
@@ -273,7 +273,7 @@ fun PokedexScreen(vm: PokedexViewModel, onBack: () -> Unit, onOpenCard: (Long) -
         if (list.isEmpty()) { Text("Couldn't load the Pokédex. Check your connection and try again.", Modifier.padding(pad).padding(24.dp)); return@Scaffold }
         val caught = remember(cards, list) { Pokedex.caught(cards, list) }
         val q = query.trim().lowercase()
-        val shown = list.filter { (!caughtOnly || it.number in caught) && (q.isEmpty() || it.name.lowercase().contains(q) || it.number.toString() == q) }
+        val shown = list.filter { (!caughtOnly || it.number in caught) && (q.isEmpty() || it.name.lowercase().contains(q) || it.number.toString() == q || com.splishsplash.toonshelf.collection.CardWords.matches(com.splishsplash.toonshelf.collection.CardWords.words(q), listOf(it.name))) }
         LazyVerticalGrid(
             GridCells.Fixed(4), Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),

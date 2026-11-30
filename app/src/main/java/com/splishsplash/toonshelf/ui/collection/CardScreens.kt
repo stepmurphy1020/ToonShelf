@@ -2,6 +2,7 @@
 
 package com.splishsplash.toonshelf.ui.collection
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.mutableFloatStateOf
@@ -431,6 +432,7 @@ private fun BinderPages(binder: Binder, cards: List<Card>, readOnly: Boolean, vm
 fun CardDetailScreen(
     vm: CollectionViewModel, cardId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onDelete: (Card) -> Unit,
     onOpenBinder: (Long) -> Unit = {}, onOpenCard: (Long) -> Unit = {}, preview: CardResult? = null,
+    onPreviewCard: (CardResult) -> Unit = {},
 ) {
     val st by vm.state.collectAsStateWithLifecycle()
     val previewCard = remember(preview) { preview?.let { it.toCard(it.finishes.first()) } }
@@ -453,6 +455,8 @@ fun CardDetailScreen(
     LaunchedEffect(card?.name) { card?.let { evo = vm.evolution(it) } }
     var shownFinish by remember(cardId, preview) { mutableStateOf<CardFinish?>(null) }
     var bigImage by remember { mutableStateOf(false) }
+    // Which detail is being edited in place: "finish", "condition", "language", "year", "player", "team", "cert", "notes".
+    var editingField by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -596,17 +600,30 @@ fun CardDetailScreen(
                 InfoLine("Set", c.setName)
                 InfoLine("Game", c.game.label)
                 if (!isPreview) {
-                    InfoLine("Finish", c.finish.label)
-                    InfoLine("Condition", c.condition?.label)
-                    InfoLine("Language", c.language)
+                    // Yours: tap a line to change it.
+                    val canEdit = !st.readOnly
+                    @Composable fun line(label: String, value: String?, key: String, show: Boolean = true) {
+                        if (!show) return
+                        if (canEdit) EditLine(label, value) { editingField = key } else InfoLine(label, value)
+                    }
+                    line("Finish", c.finish.label, "finish")
+                    line("Condition", c.condition?.label, "condition")
+                    line("Language", c.language, "language")
                     if (c.isGraded) InfoLine("Graded", "${c.grader?.label} ${c.grade}")
-                    InfoLine("Cert number", c.certNumber)
-                    InfoLine("Player", c.subject)
-                    InfoLine("Team", c.team)
-                    InfoLine("Year", c.year)
+                    line("Cert number", c.certNumber, "cert", show = c.isGraded || c.certNumber != null)
+                    line("Player", c.subject, "player", show = c.game == CardGame.SPORTS || c.subject != null)
+                    line("Team", c.team, "team", show = c.game == CardGame.SPORTS || c.team != null)
+                    line("Year", c.year, "year")
                     InfoLine("Folders", (listOfNotNull(binder?.name) + smart.map { it.name + " (smart)" }).joinToString(" · ").ifEmpty { "None yet" })
                 }
                 if (info == null && c.sourceId != null) Text("More details load when you're online.", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            }
+
+            // The same card in Japanese (Pokémon cards that aren't Japanese already).
+            if (c.game == CardGame.POKEMON && !c.language.equals("Japanese", true) && c.sourceId?.startsWith("tcgdex-ja:") != true) {
+                JapaneseVersions(vm, c, mine = !isPreview && !st.readOnly, onOpen = onPreviewCard) { r ->
+                    vm.switchTo(c, r); toast("${c.name} is now the Japanese ${r.setName ?: ""} printing")
+                }
             }
 
             // Actions.
@@ -727,7 +744,7 @@ fun CardDetailScreen(
             if (!isPreview) {
                 SectionLabel("Notes")
                 Text(c.notes.ifBlank { "No notes." }, color = if (c.notes.isBlank()) cs.onSurfaceVariant else cs.onSurface)
-                if (!st.readOnly) TextButton(onClick = { onEdit(c.id) }, contentPadding = PaddingValues(0.dp)) { Text(if (c.notes.isBlank()) "+ Add a note" else "Edit note") }
+                if (!st.readOnly) TextButton(onClick = { editingField = "notes" }, contentPadding = PaddingValues(0.dp)) { Text(if (c.notes.isBlank()) "+ Add a note" else "Edit note") }
             }
         }
 
@@ -751,6 +768,29 @@ fun CardDetailScreen(
         )
     }
     if (bigImage && card != null) CardImageViewer(card.name, card.game, card.imageUri ?: card.imageUrl) { bigImage = false }
+
+    // In-place edits on your card.
+    if (card != null && !isPreview) {
+        val done = { editingField = null }
+        fun text(label: String, initial: String?, keyboard: KeyboardType = KeyboardType.Text, multiline: Boolean = false, set: (Card, String?) -> Card): @Composable () -> Unit = {
+            com.splishsplash.toonshelf.ui.components.TextEditDialog(label, initial, done, keyboard, multiline) { v -> vm.saveCard(set(card, v)); done() }
+        }
+        when (editingField) {
+            "finish" -> com.splishsplash.toonshelf.ui.components.ChoiceDialog(
+                "Finish", ((info?.finishes ?: emptyList()) + card.finish).distinct().ifEmpty { CardFinish.entries }.let { if (it.size < 2) CardFinish.entries else it },
+                card.finish, { it.label }, done,
+            ) { f -> if (f != null) vm.saveCard(card.copy(finish = f, marketPrice = info?.priceFor(f) ?: card.marketPrice)); done() }
+            "condition" -> com.splishsplash.toonshelf.ui.components.ChoiceDialog(
+                "Condition", CardCondition.entries, card.condition, { it.label }, done, noneLabel = "Not set",
+            ) { cnd -> vm.saveCard(card.copy(condition = cnd)); done() }
+            "language" -> text("Language", card.language) { k, v -> k.copy(language = v) }()
+            "year" -> text("Year", card.year, KeyboardType.Number) { k, v -> k.copy(year = v) }()
+            "player" -> text("Player", card.subject) { k, v -> k.copy(subject = v) }()
+            "team" -> text("Team", card.team) { k, v -> k.copy(team = v) }()
+            "cert" -> text("Cert number", card.certNumber, KeyboardType.Number) { k, v -> k.copy(certNumber = v) }()
+            "notes" -> text("Notes", card.notes, multiline = true) { k, v -> k.copy(notes = v.orEmpty()) }()
+        }
+    }
     if (confirm && card != null) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Delete this card?") },
@@ -852,6 +892,59 @@ private fun VariantRow(f: CardFinish, shown: Boolean, owned: Int, price: Double?
 }
 
 /** One "label  value" line in the key-info panel; skipped when there's no value. */
+/** One of your card's details, tappable to change it (shows "–" when it isn't set). */
+@Composable
+private fun EditLine(label: String, value: String?, onClick: () -> Unit) {
+    ThemedKeyLine(
+        label, (value?.takeIf { it.isNotBlank() } ?: "–") + " ✎", labelWidth = 96.dp,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable(onClick = onClick).padding(vertical = 3.dp),
+    )
+}
+
+/**
+ * The Japanese printings of an English Pokémon card, found on tap: each opens its own page, and on
+ * your own card "Mine is this one" turns your card into that printing.
+ */
+@Composable
+private fun JapaneseVersions(vm: CollectionViewModel, card: Card, mine: Boolean, onOpen: (CardResult) -> Unit, onSwitch: (CardResult) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var state by remember(card.id, card.name) { mutableStateOf<List<CardResult>?>(null) }
+    var loading by remember(card.id, card.name) { mutableStateOf(false) }
+    var failed by remember(card.id, card.name) { mutableStateOf<String?>(null) }
+    val cs = MaterialTheme.colorScheme
+    ThemedPanel {
+        ThemedHeading("Japanese version", state?.let { "${it.size} found" })
+        when {
+            state == null && !loading -> {
+                Text("Find this card's Japanese printings, with their TCGplayer prices.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                ToonButton(onClick = {
+                    loading = true; failed = null
+                    scope.launch {
+                        runCatching { vm.japaneseVersions(card) }
+                            .onSuccess { state = it }.onFailure { failed = com.splishsplash.toonshelf.online.Http.explain(it, "the Japanese card search") }
+                        loading = false
+                    }
+                }, kind = ButtonKind.OUTLINED, small = true) { Text("Find the Japanese version") }
+                failed?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error) }
+            }
+            loading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text("Looking…", style = MaterialTheme.typography.bodySmall)
+            }
+            state.isNullOrEmpty() -> Text("No Japanese printing found for ${card.name}.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            else -> Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                state!!.forEach { r ->
+                    Column(Modifier.width(104.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth().clickable { onOpen(r) }, corner = 6)
+                        Text(listOfNotNull(r.setName, r.number?.let { "#$it" }).joinToString(" · "), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        r.priceFor(r.finishes.first())?.let { Text(formatMoney(it), style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = cs.onSurfaceVariant) }
+                        if (mine) TextButton(onClick = { onSwitch(r) }, contentPadding = PaddingValues(0.dp)) { Text("Mine is this one", style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun InfoLine(label: String, value: String?) {
     val v = value?.takeIf { it.isNotBlank() } ?: return
@@ -1111,13 +1204,21 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
     }
 
     fun pick(r: CardResult) {
+        val japanese = r.sourceId.startsWith(com.splishsplash.toonshelf.collection.JapaneseCards.PREFIX)
         _form.update {
             it.copy(
                 result = r, name = r.name, setName = r.setName.orEmpty(), setCode = r.setCode.orEmpty(), number = r.number.orEmpty(),
                 rarity = r.rarity.orEmpty(), year = r.year.orEmpty(), finishes = r.finishes, finish = r.finishes.first(),
+                language = if (japanese) "Japanese" else if (it.language.equals("Japanese", true)) "" else it.language,
             )
         }
         _editing.value = true
+    }
+
+    /** The Japanese printings of the card being added (by its English name). */
+    suspend fun japaneseVersions(): List<CardResult> {
+        val f = _form.value
+        return c.cards.japaneseVersions(Card(game = f.game, name = f.name))
     }
 
     fun handEntry() { _form.update { it.copy(result = null, finishes = emptyList()) }; _editing.value = true }
@@ -1247,6 +1348,36 @@ private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEd
     }
 }
 
+/** The Japanese printings of the card on the form; picking one swaps the form to it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun JapanesePickerSheet(vm: CardEditViewModel, onDismiss: () -> Unit, onPick: (CardResult) -> Unit) {
+    var list by remember { mutableStateOf<List<CardResult>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        runCatching { vm.japaneseVersions() }.onSuccess { list = it }.onFailure { error = com.splishsplash.toonshelf.online.Http.explain(it, "the Japanese card search") }
+    }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Japanese version", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            when {
+                error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
+                list == null -> CircularProgressIndicator()
+                list!!.isEmpty() -> Text("No Japanese printing found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> LazyVerticalGrid(GridCells.Fixed(3), Modifier.heightIn(max = 520.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(list!!, key = { it.sourceId }) { r ->
+                        Column(Modifier.clickable { onPick(r) }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth(), corner = 6)
+                            Text(listOfNotNull(r.setName, r.number?.let { "#$it" }).joinToString(" · "), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            r.priceFor(r.finishes.first())?.let { Text(formatMoney(it), style = MaterialTheme.typography.labelSmall.merge(TabularNums)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DetailsForm(f: CardForm, binders: List<Binder>, vm: CardEditViewModel, modifier: Modifier) {
     val context = LocalContext.current
@@ -1268,6 +1399,12 @@ private fun DetailsForm(f: CardForm, binders: List<Binder>, vm: CardEditViewMode
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(f.game.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 f.result?.let { r -> r.prices[f.finish]?.let { Text("Market ${formatMoney(it)}", style = MaterialTheme.typography.titleSmall.merge(TabularNums)) } }
+                // English or Japanese: swap to the Japanese printing of the same card.
+                if (f.game == CardGame.POKEMON && f.result != null && f.name.isNotBlank() && !f.language.equals("Japanese", true)) {
+                    var jpSheet by remember { mutableStateOf(false) }
+                    ToonButton(onClick = { jpSheet = true }, small = true, kind = ButtonKind.OUTLINED) { Text("Japanese version") }
+                    if (jpSheet) JapanesePickerSheet(vm, onDismiss = { jpSheet = false }) { r -> jpSheet = false; vm.pick(r) }
+                }
                 ToonButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, small = true, kind = ButtonKind.OUTLINED) {
                     Text(if (manual) "Photo from gallery" else "Use my photo")
                 }

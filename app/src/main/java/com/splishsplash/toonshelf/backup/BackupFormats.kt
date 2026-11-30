@@ -56,6 +56,8 @@ object BackupJson {
                 put("addedAt", c.addedAt)
                 put("updatedAt", c.updatedAt)
                 put("extraChapters", c.extraChapters)
+                put("startedAt", c.startedAt ?: JSONObject.NULL)
+                put("completedAt", c.completedAt ?: JSONObject.NULL)
     }
 }
 

@@ -86,8 +86,18 @@ object TcgDex {
     @Throws(IOException::class)
     fun search(name: String, number: String?, limit: Int = 30): List<CardResult> {
         // Numbers are matched here: TCGdex writes newer ones with zeros ("025").
-        val ids = parseSearch(Http.fetch("TCGdex", "$API/cards?name=${Http.enc(name.trim())}") ?: return emptyList(), number).take(limit)
-        return cards(ids)
+        val key = CardWords.keyWord(name) ?: return emptyList()
+        fun ask(word: String): List<JSONObject> {
+            val list = runCatching { JSONArray(Http.fetch("TCGdex", "$API/cards?name=${Http.enc(word)}") ?: "[]") }.getOrNull() ?: return emptyList()
+            // TCGdex matches the words only side by side: ask for one, keep the cards with every word (accents aside).
+            return (0 until list.length()).mapNotNull { list.optJSONObject(it) }.filter { CardWords.matches(name, it.optString("name")) }
+        }
+        // "flabebe" → Flabébé: if the whole word finds nothing, ask for it up to its first accent-prone vowel ("flab").
+        val cut = (3 until key.length).firstOrNull { key[it] in "aeiou" } ?: key.length
+        val found = ask(key).ifEmpty { if (cut < key.length) ask(key.substring(0, cut)) else emptyList() }
+        val kept = JSONArray(found)
+        val ids = parseSearch(kept.toString(), number).take(limit)
+        return CardWords.rank(name, cards(ids)) { it.name }
     }
 
     /** Full entries for these TCGdex ids (without the "tcgdex:" prefix), fetched a few at a time. */

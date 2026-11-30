@@ -169,6 +169,9 @@ class DetailViewModel(private val c: AppContainer, val id: Long) : ViewModel() {
     fun setExtras(n: Int) = viewModelScope.launch { c.repository.setExtras(id, n) }
     fun setStatus(s: ReadStatus) = viewModelScope.launch { c.repository.setStatus(id, s); _finish.value = null }
     fun dismissFinish() { _finish.value = null }
+
+    /** Changes one thing about the entry, right from its page. */
+    fun edit(change: (Comic) -> Comic) = viewModelScope.launch { c.repository.get(id)?.let { c.repository.update(change(it)) } }
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
         c.repository.get(id)?.let { c.repository.delete(it) }
         c.enricher.resolved(id)
@@ -239,6 +242,8 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     val context = LocalContext.current
     var statusMenu by remember { mutableStateOf(false) }
     var extrasDialog by remember { mutableStateOf(false) }
+    // Which piece is being edited in place: "title", "progress", "score", "review", "type", "link", "started", "completed".
+    var editing by remember { mutableStateOf<String?>(null) }
     val statusColor = LocalStatusColors.current.of(comic.status)
     val style = LocalToonStyle.current
     val cs = MaterialTheme.colorScheme
@@ -273,7 +278,7 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
                     listOfNotNull(place?.let { entryNumber(it.number) }, typeLabel).joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
                 )
-                ThemedTitle(comic.title, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).clickable { editing = "title" }) { ThemedTitle(comic.title, overflow = TextOverflow.Ellipsis) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box {
                         ThemedPill(comic.status.labelFor(comic.kind) + " ▾", statusColor, style.onStatus(comic.status)) { statusMenu = true }
@@ -287,11 +292,11 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (comic.kind.hasProgress) ThemedBox(
-                        comic.kind.unitLong,
+                        comic.kind.unitLong + " ✎",
                         (comic.chapter?.let(::formatNumber) ?: "–") + (comic.totalChapters?.let { " / $it" } ?: ""),
-                        Modifier.weight(1f),
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { editing = "progress" },
                     )
-                    ThemedBox("Score", comic.score?.let { formatScore(it) + " ★" } ?: "–", Modifier.weight(1f))
+                    ThemedBox("Score ✎", comic.score?.let { formatScore(it) + " ★" } ?: "–", Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { editing = "score" })
                 }
                 if (ReleaseCheck.hasNew(comic)) Text(
                     "NEW " + (comic.releaseNote ?: ""),
@@ -301,7 +306,9 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             }
         }
 
-        ThemedText("Review", comic.review.ifBlank { "No review yet. Tap the pencil to write one." }, muted = comic.review.isBlank())
+        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { editing = "review" }) {
+            ThemedText("Review ✎", comic.review.ifBlank { "No review yet. Tap here to write one." }, muted = comic.review.isBlank())
+        }
 
         // Progress beside the key facts.
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -314,9 +321,14 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             }
             ThemedPanel(Modifier.weight(1f).fillMaxHeight(), tilt = 0.6f) {
                 ThemedHeading("Key info")
-                ThemedKeyLine("Status", comic.status.labelFor(comic.kind))
-                ThemedKeyLine("Type", typeLabel)
-                comic.totalChapters?.let { ThemedKeyLine("Total", "$it ${comic.kind.unit.lowercase()}") }
+                ThemedKeyLine("Status", comic.status.labelFor(comic.kind), modifier = Modifier.clickable { statusMenu = true })
+                ThemedKeyLine("Type", typeLabel + if (comic.kind == MediaKind.COMIC) " ✎" else "", modifier = Modifier.clickable(enabled = comic.kind == MediaKind.COMIC) { editing = "type" })
+                if (comic.kind.hasProgress) ThemedKeyLine(
+                    "Total", (comic.totalChapters?.let { "$it ${comic.kind.unit.lowercase()}" } ?: "–") + " ✎",
+                    modifier = Modifier.clickable { editing = "progress" },
+                )
+                ThemedKeyLine("Started", (comic.startedAt?.let { df.format(Date(it)) } ?: "–") + " ✎", modifier = Modifier.clickable { editing = "started" })
+                ThemedKeyLine("Completed", (comic.completedAt?.let { df.format(Date(it)) } ?: "–") + " ✎", modifier = Modifier.clickable { editing = "completed" })
                 ThemedKeyLine("Added", df.format(Date(comic.addedAt)))
                 ThemedKeyLine("Updated", df.format(Date(comic.updatedAt)))
                 comic.altTitles.firstOrNull()?.let { ThemedKeyLine("Also", it) }
@@ -380,10 +392,10 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         }
 
         // Links and sources.
-        if (comic.linkedSources().isNotEmpty() || !comic.link.isNullOrBlank() || comic.releaseNote != null) ThemedPanel {
+        ThemedPanel {
             ThemedHeading("Links")
             comic.linkedSources().forEach { s -> ThemedKeyLine(s.label, "linked") }
-            comic.link?.takeIf { it.isNotBlank() }?.let { ThemedKeyLine("Link", it) }
+            ThemedKeyLine("Link", (comic.link?.takeIf { it.isNotBlank() } ?: "Tap to add where you read or watch it") + " ✎", modifier = Modifier.clickable { editing = "link" })
             comic.releaseNote?.let { ThemedKeyLine("Latest", it) }
         }
 
@@ -403,6 +415,55 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     }
 
     if (extrasDialog) ExtrasDialog(comic.extraChapters, onDismiss = { extrasDialog = false }) { vm.setExtras(it); extrasDialog = false }
+
+    // In-place edits.
+    val close = { editing = null }
+    when (editing) {
+        "title" -> com.splishsplash.toonshelf.ui.components.TextEditDialog("Title", comic.title, close) { t ->
+            if (t != null) vm.edit { it.copy(title = t) }; close()
+        }
+        "review" -> com.splishsplash.toonshelf.ui.components.TextEditDialog("Your review", comic.review, close, multiline = true) { t ->
+            vm.edit { it.copy(review = t.orEmpty()) }; close()
+        }
+        "link" -> com.splishsplash.toonshelf.ui.components.TextEditDialog("Link", comic.link, close, KeyboardType.Uri, hint = "Where you read or watch it; Read now / Watch now opens it.") { t ->
+            vm.edit { it.copy(link = t) }; close()
+        }
+        "score" -> com.splishsplash.toonshelf.ui.components.TextEditDialog("Score (0–10)", comic.score?.let(::formatScore), close, KeyboardType.Decimal, hint = "Leave empty for no score.") { t ->
+            val v = t?.replace(',', '.')?.toDoubleOrNull()?.coerceIn(0.0, 10.0)
+            vm.edit { it.copy(score = v) }; close()
+        }
+        "progress" -> ProgressDialog(comic, onDismiss = close) { ch, total -> vm.edit { it.copy(chapter = ch, totalChapters = total) }; close() }
+        "type" -> com.splishsplash.toonshelf.ui.components.ChoiceDialog(
+            "Type", com.splishsplash.toonshelf.data.ComicType.entries, comic.type, { it.label }, close, noneLabel = "None",
+        ) { t -> vm.edit { it.copy(type = t) }; close() }
+        "started" -> com.splishsplash.toonshelf.ui.components.DateEditDialog(comic.startedAt, close) { d -> vm.edit { it.copy(startedAt = d) }; close() }
+        "completed" -> com.splishsplash.toonshelf.ui.components.DateEditDialog(comic.completedAt, close) { d -> vm.edit { it.copy(completedAt = d) }; close() }
+    }
+}
+
+/** Where you are and how many there are, typed in. */
+@Composable
+private fun ProgressDialog(comic: Comic, onDismiss: () -> Unit, onSave: (Double?, Int?) -> Unit) {
+    var ch by remember { mutableStateOf(comic.chapter?.let(::formatNumber).orEmpty()) }
+    var total by remember { mutableStateOf(comic.totalChapters?.toString().orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(comic.kind.unitLong + "s") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(ch, { ch = it }, label = { Text("${comic.kind.unitLong} you're on") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                OutlinedTextField(total, { total = it }, label = { Text("Total (empty if ongoing)") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number))
+            }
+        },
+        confirmButton = {
+            ToonButton(onClick = {
+                onSave(ch.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0), total.trim().toIntOrNull()?.takeIf { it > 0 })
+            }, small = true) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

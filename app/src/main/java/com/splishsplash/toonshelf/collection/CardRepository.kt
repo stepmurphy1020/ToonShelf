@@ -95,7 +95,7 @@ class CardRepository(
     // ------------------------------------------------------------------ sources
 
     val onePiece = object : OnePieceCatalog {
-        private val file = File(imageDir, "onepiece-catalog.json")
+        private val file = File(imageDir, "onepiece-catalog-2.json") // -2: now with TCGplayer's newer sets
         @Volatile private var cached: List<CardResult>? = null
 
         override fun cards(refreshIfStale: Boolean): List<CardResult> {
@@ -105,13 +105,22 @@ class CardRepository(
             return (if (file.exists()) OnePieceCards.parse(file.readText(Charsets.UTF_8)) else emptyList()).also { cached = it }
         }
 
-        /** Sets, starter decks and promos, joined into one list. */
+        /**
+         * Sets, starter decks and promos from the OPTCG API, joined into one list, plus TCGplayer's
+         * cards for sets the OPTCG API doesn't have yet. When the OPTCG API is down, TCGplayer's
+         * catalogue stands in for all of it.
+         */
         private fun download() {
             val parts = listOf("allSetCards", "allSTCards", "allPromoCards").mapNotNull { p ->
-                Http.fetch("OPTCG API", "https://optcgapi.com/api/$p/")?.trim()?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotBlank() }
+                runCatching { Http.fetch("OPTCG API", "https://optcgapi.com/api/$p/") }.getOrNull()
+                    ?.trim()?.takeIf { it.startsWith("[") }?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotBlank() }
             }
-            if (parts.isEmpty()) throw IOException("OPTCG API unreachable")
-            file.writeText("[" + parts.joinToString(",") + "]", Charsets.UTF_8)
+            val have = if (parts.isEmpty()) emptySet() else runCatching {
+                OnePieceCards.parse("[" + parts.joinToString(",") + "]").mapNotNull { it.number?.let(OnePieceTcg::prefixOf) }.toSet()
+            }.getOrDefault(emptySet())
+            val extra = runCatching { OnePieceTcg.fetch(have, all = parts.isEmpty()) }.getOrDefault(emptyList()).map { it.toString() }
+            if (parts.isEmpty() && extra.isEmpty()) throw IOException("No One Piece card list could be downloaded")
+            file.writeText("[" + (parts + extra).joinToString(",") + "]", Charsets.UTF_8)
             cached = null
         }
     }
@@ -133,6 +142,17 @@ class CardRepository(
             if (wait > 0) delay(wait)
             try { withContext(Dispatchers.IO) { block() } } finally { last[0] = System.currentTimeMillis() }
         }
+    }
+
+    /**
+     * The Japanese printings of [card] (an English Pokémon card): Japanese cards of the same
+     * Pokémon whose English name matches, every word. Falls back to all of that Pokémon's cards.
+     */
+    suspend fun japaneseVersions(card: Card): List<CardResult> {
+        val all = searchJapanese(card.name)
+        val want = CardWords.words(card.name).sorted()
+        val same = all.filter { CardWords.words(it.name).sorted() == want }
+        return same.ifEmpty { all.filter { CardWords.matches(card.name, it.name) } }.ifEmpty { all }
     }
 
     /** Japanese Pokémon cards by their English (or Japanese) name. */

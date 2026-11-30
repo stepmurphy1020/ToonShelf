@@ -110,7 +110,7 @@ interface ComicDao {
     suspend fun deleteIds(ids: List<Long>)
 }
 
-@Database(entities = [Comic::class, Card::class, Binder::class, PricePoint::class, ValuePoint::class], version = 9, exportSchema = false)
+@Database(entities = [Comic::class, Card::class, Binder::class, PricePoint::class, ValuePoint::class], version = 10, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class ToonDatabase : RoomDatabase() {
     abstract fun comics(): ComicDao
@@ -120,7 +120,7 @@ abstract class ToonDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): ToonDatabase =
             Room.databaseBuilder(context, ToonDatabase::class.java, "toonshelf.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 // One database file (no -wal side file), so Android's app backup always copies a complete shelf.
                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                 .build()
@@ -188,6 +188,14 @@ abstract class ToonDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `binders` ADD COLUMN `pageCount` INTEGER")
                 db.execSQL("ALTER TABLE `binders` ADD COLUMN `skipFirstPage` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `binders` ADD COLUMN `isPrivate` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** Started and completed dates for Read / Watch entries. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `comics` ADD COLUMN `startedAt` INTEGER")
+                db.execSQL("ALTER TABLE `comics` ADD COLUMN `completedAt` INTEGER")
             }
         }
 

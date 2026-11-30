@@ -43,7 +43,7 @@ object SmartParser {
 
     // ---------------------------------------------------------------- field names
 
-    enum class Field { TITLE, ALT, CHAPTER, TOTAL, MINUTES, SCORE, STATUS, REVIEW, COVER, COVER_URL, GENRES, LINK, TYPE, KIND, ANILIST, MANGADEX, MANGAUPDATES, KITSU, MAL, TMDB, TVMAZE, EXTRA, ADDED, UPDATED }
+    enum class Field { TITLE, ALT, CHAPTER, TOTAL, MINUTES, SCORE, STATUS, REVIEW, COVER, COVER_URL, GENRES, LINK, TYPE, KIND, ANILIST, MANGADEX, MANGAUPDATES, KITSU, MAL, TMDB, TVMAZE, EXTRA, ADDED, UPDATED, STARTED, COMPLETED }
 
     private val fieldNames: Map<String, Field> = buildMap {
         fun put(f: Field, vararg names: String) = names.forEach { put(normKey(it), f) }
@@ -75,6 +75,8 @@ object SmartParser {
         put(Field.EXTRA, "extraChapters", "extra chapters", "extras")
         put(Field.ADDED, "addedAt", "added", "date added")
         put(Field.UPDATED, "updatedAt", "updated", "last updated")
+        put(Field.STARTED, "startedAt", "date started", "start date", "started on")
+        put(Field.COMPLETED, "completedAt", "date completed", "finish date", "finished on", "completed on")
     }
 
     private fun normKey(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
@@ -157,6 +159,8 @@ object SmartParser {
                 extraChapters = r.first(Field.EXTRA)?.toDoubleOrNull()?.toInt() ?: 0,
                 addedAt = r.first(Field.ADDED)?.toLongOrNull() ?: 0,
                 updatedAt = r.first(Field.UPDATED)?.toLongOrNull() ?: 0,
+                startedAt = r.first(Field.STARTED)?.toLongOrNull()?.takeIf { it > 0 },
+                completedAt = r.first(Field.COMPLETED)?.toLongOrNull()?.takeIf { it > 0 },
             )
         }
     }

@@ -150,7 +150,10 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
 
     val q0 = query.trim().lowercase()
     val found = if (online1 || q0.isEmpty()) emptyList() else sortCards(
-        cards.filter { c -> listOfNotNull(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year, c.rarity).any { it.lowercase().contains(q0) } },
+        cards.filter { c ->
+            val fields = listOf(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year, c.rarity)
+            fields.any { it?.lowercase()?.contains(q0) == true } || com.splishsplash.toonshelf.collection.CardWords.matches(com.splishsplash.toonshelf.collection.CardWords.words(q0), fields)
+        },
         CardSort.NAME,
     )
     Scaffold(
