@@ -275,10 +275,9 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     val latest = comic.latestRelease?.takeIf { it > (comic.chapter ?: 0.0) }
     val max = (comic.totalChapters?.toDouble() ?: latest ?: comic.chapter)?.takeIf { it > 0 } ?: 1.0
     val sites by vm.readSites.collectAsStateWithLifecycle()
+    // In the site's own app when there is one (installed to the home screen, Webtoon…), else the browser.
     fun browse(link: String) {
-        val uri = Uri.parse(if (link.contains("://")) link else "https://$link")
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-            .onFailure { Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show() }
+        if (!com.splishsplash.toonshelf.ui.components.openReadingLink(context, link)) Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show()
     }
     // Comics without a reading link (none, or just its AniList / MangaUpdates info page): search your main reading site.
     val readingLink = comic.link?.takeIf { comic.kind != MediaKind.COMIC || com.splishsplash.toonshelf.data.ReadSite.isReadingLink(it, sites) }

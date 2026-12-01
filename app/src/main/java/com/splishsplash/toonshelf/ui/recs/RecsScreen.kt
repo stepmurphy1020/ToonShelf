@@ -336,7 +336,7 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishspl
     val plan = if (vm.section == Section.READ) "Plan to read" else "Plan to watch"
     fun open(link: String?) {
         link ?: return
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+        com.splishsplash.toonshelf.ui.components.openReadingLink(context, link)
     }
 
     var asList by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
