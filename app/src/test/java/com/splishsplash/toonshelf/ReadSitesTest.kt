@@ -34,4 +34,8 @@ class ReadSitesTest {
         assertEquals(false, ReadSite.isInfoPage("https://mangadex.org/title/1"))
         assertEquals(false, ReadSite.isInfoPage("https://reader.example.net/x"))
     }
+
+    @Test fun adPagesAreNotReadingLinks() {
+        assertEquals(false, ReadSite.isReadingLink("http://xml-v4.ads.example/click?i=1", emptyList()))
+    }
 }

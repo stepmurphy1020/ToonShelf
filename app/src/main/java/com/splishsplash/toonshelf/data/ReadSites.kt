@@ -46,6 +46,8 @@ data class ReadSite(val name: String, val address: String) {
          * databases (set when the title is looked up online). MangaDex counts when it's one of [sites].
          */
         fun isReadingLink(link: String?, sites: List<ReadSite>): Boolean {
+            // Not secure (http://): an ad or tracker page, never a reading link.
+            if (link?.trim()?.startsWith("http://", ignoreCase = true) == true) return false
             val h = link?.trim()?.takeIf { it.isNotEmpty() }?.let(::host) ?: return false
             if (sites.any { s -> host(s.address).let { it == h || h.endsWith(".$it") } }) return true
             return INFO_HOSTS.none { h == it || h.endsWith(".$it") }

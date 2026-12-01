@@ -54,10 +54,12 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
         return h == s || h.endsWith(".$s") || base(h) == base(s)
     }
 
+    // Only pages on the reading site itself (secure ones) become the title's link: never an ad or tracker.
     fun visited(page: String) {
-        if (comicId <= 0) return
+        if (comicId <= 0 || !page.startsWith("https://")) return
         val host = ReadSite.host(page)
-        if (searchHosts.any { host == it || host.endsWith(".$it") }) return
+        val s = site.value ?: return
+        if (isSearch(host) || !sameSite(host, s)) return
         scope.launch {
             val comic = c.repository.get(comicId) ?: return@launch
             val (updated, _) = SharedLink.apply(comic, page)
