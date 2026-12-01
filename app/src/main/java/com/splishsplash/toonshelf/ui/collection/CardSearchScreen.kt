@@ -1,5 +1,6 @@
 package com.splishsplash.toonshelf.ui.collection
 
+import kotlinx.coroutines.async
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,22 +81,32 @@ class CardSearchViewModel(private val c: AppContainer) : ViewModel() {
     private val _online = MutableStateFlow(Online())
     val online: StateFlow<Online> = _online.asStateFlow()
 
-    fun search(game: CardGame, q: String, japanese: Boolean = false) {
+    /**
+     * Searches [game]'s database, or every game you collect at once ([game] null): results from all of
+     * them together, closest names first, each labelled with its game. A database that's down
+     * doesn't stop the others.
+     */
+    fun search(game: CardGame?, q: String, japanese: Boolean = false) {
         if (q.isBlank()) return
         _online.value = Online(q, loading = true)
-        val jp = japanese && game == CardGame.POKEMON
+        val gamesNow = if (game == null) games else listOf(game)
         viewModelScope.launch {
-            val r = runCatching { if (jp) c.cards.searchJapanese(q.trim()) else c.cards.search(game, q.trim()) }
-            _online.value = r.fold(
-                { list ->
-                    Online(q, results = list, error = when {
-                        list.isNotEmpty() -> null
-                        jp -> "No Japanese cards match \"$q\". Use the Pokémon's English name, like \"alolan muk\" or \"kangaskhan 192\"."
-                        else -> "No ${game.label} cards match \"$q\"."
-                    })
-                },
-                { e -> Online(q, error = if (e is IOException) Http.explain(e, game.label + " search") else "Search failed.") },
-            )
+            val answers = gamesNow.map { gm ->
+                async {
+                    gm to runCatching { if (japanese && gm == CardGame.POKEMON) c.cards.searchJapanese(q.trim()) else c.cards.search(gm, q.trim()) }
+                }
+            }.map { it.await() }
+            val found = answers.flatMap { it.second.getOrNull().orEmpty() }.distinctBy { it.game.name + it.sourceId }
+            val list = if (gamesNow.size > 1) com.splishsplash.toonshelf.collection.CardWords.rank(q, found) { it.name } else found
+            val failed = answers.filter { it.second.isFailure }
+            _online.value = Online(q, results = list, error = when {
+                list.isNotEmpty() && failed.isNotEmpty() -> "Couldn't reach ${failed.joinToString { it.first.label }} right now; showing the rest."
+                list.isNotEmpty() -> null
+                failed.size == gamesNow.size -> failed.first().second.exceptionOrNull().let { e -> if (e is IOException) Http.explain(e, failed.first().first.label + " search") else "Search failed." }
+                japanese && gamesNow == listOf(CardGame.POKEMON) -> "No Japanese cards match \"$q\". Use the Pokémon's English name, like \"alolan muk\" or \"kangaskhan 192\"."
+                game == null -> "No cards match \"$q\" in any of your games."
+                else -> "No ${game.label} cards match \"$q\"."
+            })
         }
     }
 
@@ -137,6 +148,8 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
     var online1 by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var game by rememberSaveable { mutableStateOf(vm.games.firstOrNull()?.name ?: CardGame.POKEMON.name) }
+    // Every game at once unless you pick one.
+    var allGames by rememberSaveable { mutableStateOf(vm.games.size > 1) }
     var japanese by rememberSaveable { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val binders by vm.binders.collectAsStateWithLifecycle()
@@ -147,6 +160,8 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
     val gameNames = rememberKnownNames(CardGame.fromName(game))
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val g = CardGame.fromName(game)
+    val target: CardGame? = if (allGames) null else g
+    val pokemonIn = target == CardGame.POKEMON || (allGames && CardGame.POKEMON in vm.games)
 
     val q0 = query.trim().lowercase()
     val found = if (online1 || q0.isEmpty()) emptyList() else sortCards(
@@ -166,29 +181,36 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
                 ToonChip(selected = online1, onClick = { online1 = true }, label = "Find cards")
             }
             if (online1 && (vm.games.size > 1 || g == CardGame.POKEMON)) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (vm.games.size > 1) items(vm.games) { x -> ToonChip(selected = g == x, onClick = { game = x.name; if (query.isNotBlank()) vm.search(x, query, japanese) }, label = x.label) }
+                if (vm.games.size > 1) item {
+                    ToonChip(selected = allGames, onClick = { allGames = true; if (query.isNotBlank()) vm.search(null, query, japanese) }, label = "All games")
+                }
+                if (vm.games.size > 1) items(vm.games) { x -> ToonChip(selected = !allGames && g == x, onClick = { allGames = false; game = x.name; if (query.isNotBlank()) vm.search(x, query, japanese) }, label = x.label) }
                 // Japanese Pokémon cards: search by the English name; shown with TCGplayer's English names and prices.
-                if (g == CardGame.POKEMON) item {
-                    ToonChip(selected = japanese, onClick = { japanese = !japanese; if (query.isNotBlank()) vm.search(g, query, japanese) }, label = "Japanese")
+                if (pokemonIn) item {
+                    ToonChip(selected = japanese, onClick = { japanese = !japanese; if (query.isNotBlank()) vm.search(target, query, japanese) }, label = "Japanese Pokémon")
                 }
             }
             OutlinedTextField(
                 query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, shape = CircleShape,
-                placeholder = { Text(if (online1 && japanese && g == CardGame.POKEMON) "English name, e.g. alolan muk" else if (online1) "${g.label} card name or number" else "Name, set, number, player…") },
+                placeholder = { Text(if (online1 && japanese && target == CardGame.POKEMON) "English name, e.g. alolan muk" else if (online1 && allGames) "Card name or number, any game" else if (online1) "${g.label} card name or number" else "Name, set, number, player…") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
+                // Searching your collection: Find new looks the same words up in the card databases.
+                trailingIcon = {
+                    if (!online1 && query.isNotBlank()) androidx.compose.material3.TextButton(onClick = { online1 = true; vm.search(target, query, japanese) }) { Text("Find new") }
+                },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { if (online1) vm.search(g, query, japanese) }),
+                keyboardActions = KeyboardActions(onSearch = { if (online1) vm.search(target, query, japanese) }),
             )
             // Autocomplete: your own cards' names, or every card name for the game you're searching.
             if (!online1 || query != online.query) NameSuggestions(
-                if (online1) g else null, query, if (online1) gameNames else ownNames,
-                onPick = { n -> query = n; if (online1) vm.search(g, n, japanese) },
+                if (online1 && !allGames) g else null, query, if (online1 && !allGames) gameNames else ownNames,
+                onPick = { n -> query = n; if (online1) vm.search(target, n, japanese) },
             )
             if (!online1) {
                 if (q0.isEmpty()) Text("Type to search everything you own and want.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else if (found.isEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Nothing in your collection matches \"$query\".", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ToonButton(onClick = { online1 = true; vm.search(g, query) }, kind = ButtonKind.OUTLINED, small = true) { Text("Find \"$query\" in the card databases") }
+                    ToonButton(onClick = { online1 = true; vm.search(target, query, japanese) }, kind = ButtonKind.OUTLINED, small = true) { Text("Find \"$query\" in the card databases") }
                 }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(found, key = { it.id }) { c ->
@@ -207,16 +229,16 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (online.results.isEmpty() && !online.loading && online.error == null) item(span = { GridItemSpan(3) }) {
-                        Text("Search the ${g.label} database, then Add a card or put it on your wishlist.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (allGames) "Search every card game you collect at once, then Add a card or put it on your wishlist." else "Search the ${g.label} database, then Add a card or put it on your wishlist.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    items(online.results, key = { it.sourceId }) { r ->
+                    items(online.results, key = { it.game.name + "|" + it.sourceId }) { r ->
                         val mine = cards.filter { it.sourceId == r.sourceId }
                         val owned = mine.filter { !it.wishlist }.sumOf { it.quantity }
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth().clickable { mine.firstOrNull { !it.wishlist }?.let { onOpenCard(it.id) } ?: onPreviewCard(r) })
                             Text(r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                listOfNotNull(r.setCode ?: r.setName, r.number?.let { "#$it" }, r.priceFor(r.finishes.first())?.let(::formatMoney)).joinToString(" · "),
+                                listOfNotNull(r.game.label.takeIf { allGames }, r.setCode ?: r.setName, r.number?.let { "#$it" }, r.priceFor(r.finishes.first())?.let(::formatMoney)).joinToString(" · "),
                                 style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
