@@ -136,6 +136,7 @@ fun LibraryScreen(
     onSuggestions: () -> Unit,
     onSettings: () -> Unit,
     onRecommendations: (Section) -> Unit = {},
+    onFindNew: (Section, String) -> Unit = { s, _ -> onRecommendations(s) },
     onStats: () -> Unit,
     friendsVm: FriendsViewModel,
     onOpenFriend: (String) -> Unit,
@@ -236,6 +237,8 @@ fun LibraryScreen(
                             IconButton(onClick = { profileTools = true }) { Icon(Icons.Default.Build, "Tools") }
                             IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                         }
+                        // Searching your shelf: Find new looks the same words up online (titles you don't have yet).
+                        if (searchOpen && extraTab == 0) TextButton(onClick = { onFindNew(section, filter.query) }) { Text("Find new") }
                         // Recommendations for this tab, from what you liked (or filtered your way).
                         if (!searchOpen && extraTab == 0) IconButton(onClick = { onRecommendations(section) }) { Icon(ShelfIcons.Sparkle, "Recommendations") }
                         if (!searchOpen && extraTab == 0) IconButton(onClick = { searchOpen = true }) { Icon(Icons.Default.Search, "Search") }

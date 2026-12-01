@@ -83,8 +83,17 @@ class AppContainer(context: Context) {
         if (text.isNullOrBlank()) return
         // One page address (from a browser or the Webtoon app): it's a title's link, not a list to import.
         val link = com.splishsplash.toonshelf.data.SharedLink.of(text)
-        if (link != null) _sharedLink.value = link else _sharedText.value = text
+        if (link != null) { sharedLinkTitle = com.splishsplash.toonshelf.data.SharedLink.titleIn(text, link); _sharedLink.value = link }
+        else _sharedText.value = text
     }
+
+    /** An entry to open the Add screen with, filled in ("Already read", a shared page for something new). */
+    @Volatile private var draft: com.splishsplash.toonshelf.data.Comic? = null
+    fun offerDraft(c: com.splishsplash.toonshelf.data.Comic) { draft = c }
+    fun takeDraft(): com.splishsplash.toonshelf.data.Comic? = draft.also { draft = null }
+
+    /** The title a shared page gave ("Solo Leveling | Reader" → "Solo Leveling"), for adding it as new. */
+    @Volatile var sharedLinkTitle: String? = null
 
     /** A page shared to ToonShelf: saved as a title's link (the one you last looked for, or one you pick). */
     private val _sharedLink = MutableStateFlow<String?>(null)

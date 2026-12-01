@@ -40,4 +40,15 @@ class SharedLinkTest {
         assertNull(none)
         assertEquals("https://r.example/x/chapter-40", same.link)
     }
+
+    @Test fun aSharedPageBecomesANewEntry() {
+        val link = "https://reader.example.net/series/solo-leveling/chapter-45"
+        assertEquals("Solo Leveling", SharedLink.titleIn("Solo Leveling Chapter 45 | Reader\n$link", link))
+        assertEquals("Tower of God", SharedLink.titleIn("Read Tower of God Manhwa Online - Reader $link", link))
+        assertNull(SharedLink.titleIn(link, link))
+        val d = SharedLink.draft("Solo Leveling", link)
+        assertEquals(45.0, d.chapter!!, 0.0)
+        assertEquals(com.splishsplash.toonshelf.data.ReadStatus.READING, d.status)
+        assertEquals(link, d.link)
+    }
 }

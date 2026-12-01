@@ -82,4 +82,9 @@ class RecommendationsTest {
         assertEquals(161, Recommendations.parseLatest("""{"title":"SSS-Class Revival Hunter","latest_chapter":161}"""))
         assertEquals(null, Recommendations.pickSeries("""{"results":[{"record":{"series_id":1,"title":"Something Else","type":"Manhwa"}}]}""", r))
     }
+
+    @Test fun searchingByNameAsksForMatches() {
+        val q = Recommendations.discoverQuery("MANGA", Recommendations.Filters(query = "solo leveling"), emptyList(), listOf(5), 1)
+        assertTrue(q, q.contains("search: \"solo leveling\"") && q.contains("SEARCH_MATCH") && !q.contains("averageScore_greater"))
+    }
 }

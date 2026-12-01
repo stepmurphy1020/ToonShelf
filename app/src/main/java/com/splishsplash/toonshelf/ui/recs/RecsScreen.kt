@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Recommendations for the Read or Watch tab: "For you" from what you liked, or AniList / TMDB filtered your way. */
-class RecsViewModel(private val c: AppContainer, val section: Section) : ViewModel() {
+class RecsViewModel(private val c: AppContainer, val section: Section, startQuery: String = "") : ViewModel() {
     val kinds: List<Kind> = Kind.entries.filter { it.mediaKind.section == section }
 
     /** Your reading sites (Settings › Where you read): the panel's "Read on …" searches the first. */
@@ -87,7 +87,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
         val loadingMore: Boolean = false,
     )
 
-    private val _filters = MutableStateFlow(Filters())
+    private val _filters = MutableStateFlow(Filters(query = startQuery))
     val filters: StateFlow<Filters> = _filters.asStateFlow()
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -222,7 +222,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
         if (wantAnilist) {
             val type = if (section == Section.READ) "MANGA" else "ANIME"
             val pool = mine.filter { section == Section.READ || it.kind == com.splishsplash.toonshelf.data.MediaKind.ANIME }
-            if (firstPage) {
+            if (firstPage && f.query.isBlank()) {
                 val seeds = Recommendations.seeds(pool, 12) { it.anilistId }
                 if (seeds.isNotEmpty()) {
                     val forYou = forYouCache ?: runCatching { Recommendations.parseForYou(ask(Recommendations.forYouQuery(seeds.map { it.anilistId!! })), seeds) }
@@ -259,7 +259,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
                     if (f.kinds.isNotEmpty() && kind !in f.kinds) continue
                     val mediaKind = if (movie) com.splishsplash.toonshelf.data.MediaKind.MOVIE else com.splishsplash.toonshelf.data.MediaKind.SHOW
                     val path = if (movie) "movie" else "tv"
-                    if (firstPage) {
+                    if (firstPage && f.query.isBlank()) {
                         val seeds = Recommendations.seeds(mine.filter { it.kind == mediaKind }, 5) { it.tmdbId }
                         seeds.forEach { s ->
                             runCatching { tmdbIo(key, "$path/${s.tmdbId}/recommendations") }.getOrNull()?.let { json ->
@@ -277,7 +277,11 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
                         if (ids.isNotEmpty()) add("with_genres=" + ids.joinToString(","))
                         if (!movie) f.statuses.mapNotNull { it.tmdb }.takeIf { it.isNotEmpty() }?.let { add("with_status=" + it.joinToString("|")) }
                     }.joinToString("&")
-                    runCatching { tmdbIo(key, "discover/$path", params) }.getOrNull()?.let { json ->
+                    // Searching by name: TMDB's search; otherwise its catalogue with your filters.
+                    runCatching {
+                        if (f.query.isNotBlank()) tmdbIo(key, "search/$path", "query=${Http.enc(f.query.trim())}&page=$page")
+                        else tmdbIo(key, "discover/$path", params)
+                    }.getOrNull()?.let { json ->
                         parts += Recommendations.parseTmdb(json, movie, tmdbGenres).filter { keep(it, f) }
                         more = more || org.json.JSONObject(json).optInt("total_pages") > page
                     }
@@ -307,6 +311,13 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
         done(r.title)
     }
 
+    /** Already read / watched it: off this list, and the Add screen opens with it filled in to finish. */
+    fun alreadyDone(r: Rec) {
+        val done = r.toComic().copy(status = com.splishsplash.toonshelf.data.ReadStatus.COMPLETED, chapter = r.count?.toDouble())
+        c.offerDraft(done)
+        _state.value = _state.value.copy(results = _state.value.results.filter { it.key != r.key })
+    }
+
     fun hide(r: Rec) {
         c.prefs.hideRec(r.key)
         _state.value = _state.value.copy(results = _state.value.results.filter { it.key != r.key })
@@ -315,7 +326,8 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
+fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishsplash.toonshelf.data.MediaKind) -> Unit = {}) {
+    val title = if (vm.filters.collectAsStateWithLifecycle().value.query.isNotBlank()) "Find new" else "Recommendations"
     val f by vm.filters.collectAsStateWithLifecycle()
     val st by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -333,7 +345,7 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
     fun added(r: Rec) = vm.add(r) { t -> Toast.makeText(context, "$t added to $plan", Toast.LENGTH_SHORT).show() }
 
     Scaffold(containerColor = cs.background, topBar = {
-        BackBar("Recommendations", onBack) {
+        BackBar(title, onBack) {
             androidx.compose.material3.IconButton(onClick = { asList = !asList }) {
                 androidx.compose.material3.Icon(
                     if (asList) com.splishsplash.toonshelf.ui.components.ShelfIcons.Grid else com.splishsplash.toonshelf.ui.components.ShelfIcons.Sets,
@@ -350,6 +362,14 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
             // Filters.
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Search by name: everything that matches (not on your shelf yet), with the same buttons.
+                    var typed by remember { mutableStateOf(f.query) }
+                    androidx.compose.material3.OutlinedTextField(
+                        typed, { typed = it; vm.setFilters(f.copy(query = it)) }, Modifier.fillMaxWidth(), singleLine = true,
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        placeholder = { Text(if (vm.section == Section.READ) "Find a comic by name" else "Find a show, anime or movie") },
+                        trailingIcon = { if (typed.isNotEmpty()) TextButton(onClick = { typed = ""; vm.setFilters(f.copy(query = "")) }) { Text("Clear") } },
+                    )
                     @Composable fun row(content: @Composable () -> Unit) = LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() } } }
                     row {
                         vm.kinds.forEach { k ->
@@ -367,7 +387,8 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (!f.any) (if (st.basedOn.isEmpty()) "For you" else "For you, from " + st.basedOn.joinToString(", ")) else "Matching your filters",
+                            if (f.query.isNotBlank()) "Results for \"${f.query.trim()}\" not on your shelf"
+                            else if (!f.any) (if (st.basedOn.isEmpty()) "For you" else "For you, from " + st.basedOn.joinToString(", ")) else "Matching your filters",
                             Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         if (f.any) TextButton(onClick = { vm.setFilters(Filters()) }) { Text("Clear") }
@@ -408,6 +429,7 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
                 open(link)
             },
             onHide = { vm.hide(r); details = null },
+            onDone = { vm.alreadyDone(r); details = null; onAddDraft(r.kind.mediaKind) },
         )
     }
 
@@ -501,6 +523,7 @@ private fun RecRow(r: Rec, plan: String, onOpen: () -> Unit, onAdd: () -> Unit, 
 private fun RecDetails(
     r: Rec, plan: String, readOn: com.splishsplash.toonshelf.data.ReadSite?,
     onDismiss: () -> Unit, onOpen: (String?) -> Unit, onAdd: () -> Unit, onHide: () -> Unit, onRead: (String) -> Unit,
+    onDone: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -526,6 +549,10 @@ private fun RecDetails(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToonButton(onClick = onAdd, modifier = Modifier.weight(1f), kind = if (readOn != null) ButtonKind.OUTLINED else ButtonKind.PRIMARY) { Text("+ $plan") }
                 ToonButton(onClick = onHide, modifier = Modifier.weight(1f), kind = ButtonKind.OUTLINED) { Text("Not for me") }
+            }
+            // Already read / watched: add it as you've had it (status, chapters, score…) on the Add screen.
+            ToonButton(onClick = onDone, modifier = Modifier.fillMaxWidth(), kind = ButtonKind.TONAL) {
+                Text(if (r.kind.mediaKind == com.splishsplash.toonshelf.data.MediaKind.COMIC) "Already read" else "Already watched")
             }
             r.link?.let { link ->
                 TextButton(onClick = { onOpen(link) }) { Text(if (link.contains("anilist.co")) "Open on AniList" else if (link.contains("themoviedb")) "Open on TMDB" else "Open its page") }

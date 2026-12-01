@@ -52,7 +52,9 @@ data class EditForm(
 
     fun toComic(): Comic = baseComic().fillIdsFrom(links)
 
-    private fun baseComic(): Comic = Comic(
+    // Built on [links] (the entry as stored, or what a lookup / draft brought), so what the form doesn't
+    // show (genres, dates, cover link, new-chapter info) is kept when you save.
+    private fun baseComic(): Comic = links.copy(
         id = id,
         kind = kind,
         title = TitleKeys.cleanTitle(title),
@@ -128,6 +130,8 @@ class EditViewModel(private val c: AppContainer, private val editId: Long, start
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
+        // Opened pre-filled ("Already read" in Recommendations, a shared page for something new).
+        if (editId == 0L) c.takeDraft()?.let { d -> _form.value = EditForm.from(d.copy(id = 0)).copy(link = d.link.orEmpty()) }
         if (editId != 0L) viewModelScope.launch {
             c.repository.get(editId)?.let { _form.value = EditForm.from(it) }
             _loaded.value = true

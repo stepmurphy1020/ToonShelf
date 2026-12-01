@@ -47,6 +47,22 @@ object SharedLink {
         return c to moved
     }
 
+    /** The page's title from a share ("Solo Leveling Chapter 12 | Reader https://…" → "Solo Leveling"); null when there's none. */
+    fun titleIn(text: String?, link: String): String? {
+        val t = text?.replace(link, "")?.lines()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: return null
+        return t.split(" | ", " - ", " – ", " — ").first()
+            .replace(Regex("""(?i)^read\s+"""), "")
+            .replace(Regex("""(?i)\s*[,:]?\s*(chapter|chap|ch\.?|episode|ep\.?)\s*\d+.*$"""), "")
+            .replace(Regex("""(?i)\s+(manhwa|manga|manhua|webtoon|online|free)\b.*$"""), "")
+            .trim().takeIf { it.length >= 2 }
+    }
+
+    /** A new entry for a shared page: its title, the link, and the chapter it's on (as Reading). */
+    fun draft(title: String?, link: String): Comic {
+        val ch = chapterIn(link)
+        return Comic(title = title.orEmpty(), status = ReadStatus.READING, chapter = ch, link = link)
+    }
+
     /** How long after "Find on…" a shared link still belongs to that title. */
     const val FRESH_MS = 3L * 60 * 60 * 1000
 }

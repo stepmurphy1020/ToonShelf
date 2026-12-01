@@ -214,6 +214,7 @@ fun ToonShelfNav() {
                 onSuggestions = { nav.navigate("suggestions") },
                 onSettings = { nav.navigate("settings") },
                 onRecommendations = { sec -> nav.navigate("recs/${sec.name}") },
+                onFindNew = { sec, q -> nav.navigate("recs/${sec.name}?q=" + android.net.Uri.encode(q)) },
                 onStats = { nav.navigate("stats") },
                 friendsVm = containerViewModel { FriendsViewModel(it) },
                 onOpenFriend = { owner -> nav.navigate("friend/$owner") },
@@ -264,18 +265,22 @@ fun ToonShelfNav() {
                 onPreviewCard = { r -> c.cards.preview = r; nav.navigate("card/preview") },
             )
         }
-        composable("recs/{section}") { entry ->
+        composable("recs/{section}?q={q}", arguments = listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" })) { entry ->
             val sec = com.splishsplash.toonshelf.data.Section.entries.firstOrNull { it.name == entry.arguments?.getString("section") }
                 ?: com.splishsplash.toonshelf.data.Section.READ
             com.splishsplash.toonshelf.ui.recs.RecsScreen(
-                vm = containerViewModel("recs-${sec.name}") { com.splishsplash.toonshelf.ui.recs.RecsViewModel(it, sec) },
+                vm = entry.arguments?.getString("q").orEmpty().let { q ->
+                    containerViewModel("recs-${sec.name}-$q") { com.splishsplash.toonshelf.ui.recs.RecsViewModel(it, sec, q) }
+                },
                 onBack = { nav.back() },
+                onAddDraft = { kind -> nav.navigate("edit?id=0&kind=${kind.name}") },
             )
         }
         composable("link/pick") {
             com.splishsplash.toonshelf.ui.detail.LinkPickScreen(
                 onBack = { c.linkHandled(); nav.back() },
                 onSaved = { id -> nav.back(); nav.navigate("detail/$id") },
+                onAddNew = { nav.back(); nav.navigate("edit?id=0&kind=COMIC") },
             )
         }
         composable("card/preview") {

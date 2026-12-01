@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 
 /** "Which title is this page for?": a page shared to ToonShelf becomes the link of the title you pick. */
 @Composable
-fun LinkPickScreen(onBack: () -> Unit, onSaved: (Long) -> Unit) {
+fun LinkPickScreen(onBack: () -> Unit, onSaved: (Long) -> Unit, onAddNew: () -> Unit = {}) {
     val c = (LocalContext.current.applicationContext as ToonShelfApp).container
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -57,7 +57,16 @@ fun LinkPickScreen(onBack: () -> Unit, onSaved: (Long) -> Unit) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackBar("Save this link to…", onBack) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(link.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape, placeholder = { Text("Find the title") })
+            // Not on your shelf yet: add it, filled in from the page (title, link, the chapter you're on).
+            com.splishsplash.toonshelf.ui.components.ToonButton(onClick = {
+                val l = link ?: return@ToonButton
+                c.offerDraft(com.splishsplash.toonshelf.data.SharedLink.draft(c.sharedLinkTitle, l))
+                c.linkHandled()
+                onAddNew()
+            }, modifier = Modifier.fillMaxWidth(), kind = com.splishsplash.toonshelf.ui.components.ButtonKind.OUTLINED) {
+                Text("+ Add it as a new title" + (c.sharedLinkTitle?.let { ": $it" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape, placeholder = { Text("Or find it on your shelf") })
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(shown, key = { it.id }) { comic ->
                     Row(

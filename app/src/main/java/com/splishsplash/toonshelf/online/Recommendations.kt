@@ -39,8 +39,10 @@ object Recommendations {
         val statuses: Set<Status> = emptySet(),
         val genres: Set<String> = emptySet(),
         val sort: Sort = Sort.BEST,
+        /** Searching by name ("Find new" from your shelf's search): every title that matches, not just recommendations. */
+        val query: String = "",
     ) {
-        val any get() = kinds.isNotEmpty() || statuses.isNotEmpty() || genres.isNotEmpty() || sort != Sort.BEST
+        val any get() = kinds.isNotEmpty() || statuses.isNotEmpty() || genres.isNotEmpty() || sort != Sort.BEST || query.isNotBlank()
     }
 
     /** One suggestion. [key] is "anilist:123" / "tmdb-tv:45", for hiding it. [because] names your titles it came from. */
@@ -194,7 +196,13 @@ object Recommendations {
 
     /** AniList's catalogue with your filters (no filters: your favourite genres, best first). */
     fun discoverQuery(type: String, f: Filters, genres: List<String>, notIn: List<Int>, page: Int): String {
-        val args = mutableListOf("type: $type", "isAdult: false", "sort: [${if (f.sort == Sort.BEST) "SCORE_DESC" else f.sort.anilist}, POPULARITY_DESC]")
+        val searching = f.query.isNotBlank()
+        val args = mutableListOf(
+            "type: $type", "isAdult: false",
+            // Searching: closest names first (unless you picked a sort).
+            "sort: [${if (searching && f.sort == Sort.BEST) "SEARCH_MATCH" else if (f.sort == Sort.BEST) "SCORE_DESC" else f.sort.anilist}, POPULARITY_DESC]",
+        )
+        if (searching) args += "search: ${JSONObject.quote(f.query.trim())}"
         val countries = f.kinds.mapNotNull { when (it) { Kind.MANHWA -> "\"KR\""; Kind.MANHUA -> "\"CN\""; Kind.MANGA -> "\"JP\""; else -> null } }
         if (type == "MANGA") {
             if (countries.size == 1) args += "countryOfOrigin: ${countries.single()}"
@@ -203,7 +211,7 @@ object Recommendations {
         if (f.statuses.isNotEmpty()) args += "status_in: [${f.statuses.joinToString { it.anilist }}]"
         if (genres.isNotEmpty()) args += "genre_in: [${genres.joinToString { JSONObject.quote(it) }}]"
         if (notIn.isNotEmpty()) args += "id_not_in: [${notIn.take(400).joinToString()}]"
-        if (f.sort == Sort.BEST || f.sort == Sort.TOP) args += "averageScore_greater: 60"
+        if (!searching && (f.sort == Sort.BEST || f.sort == Sort.TOP)) args += "averageScore_greater: 60"
         val perPage = 30
         return "query { Page(page: $page, perPage: $perPage) { pageInfo { hasNextPage } media(${args.joinToString(", ")}) { $FIELDS } } }"
     }
