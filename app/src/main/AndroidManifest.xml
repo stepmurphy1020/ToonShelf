@@ -10,6 +10,10 @@
 
     <queries>
         <package android:name="com.samsung.android.app.notes" />
+        <!-- Firefox, to open a site you added to the home screen with it (its web-app mode). -->
+        <package android:name="org.mozilla.firefox" />
+        <package android:name="org.mozilla.firefox_beta" />
+        <package android:name="org.mozilla.fenix" />
         <!-- Which app opens a reading site's pages (a site installed to the home screen, Webtoon…), so Read now can open it there. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

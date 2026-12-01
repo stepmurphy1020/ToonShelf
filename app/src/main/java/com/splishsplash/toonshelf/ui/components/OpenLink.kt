@@ -50,6 +50,18 @@ fun openReadingLink(context: Context, link: String, siteHost: String? = null, ti
 }
 
 /**
+ * Opens [url] in a site added to the home screen through Firefox (its "web app" mode: full screen,
+ * no address bar). Firefox has no official way for other apps to do this, so it may not work on
+ * every version; returns false when it didn't.
+ */
+fun openFirefoxWebApp(context: Context, url: String): Boolean {
+    val firefoxes = listOf("org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix")
+    val installed = firefoxes.firstOrNull { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess } ?: return false
+    val intent = Intent("mozilla.components.feature.pwa.VIEW_PWA", Uri.parse(url)).setPackage(installed).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching { context.startActivity(intent) }.isSuccess
+}
+
+/**
  * The app (not a browser) that opens [host]'s pages, if one is installed: a site added to the home
  * screen as an app, or the site's own app. Browsers open every site, so they're left out.
  */

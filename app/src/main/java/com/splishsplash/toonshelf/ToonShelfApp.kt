@@ -327,6 +327,11 @@ class AppPrefs(context: Context) {
     val readInApp: StateFlow<Boolean> = _readInApp.asStateFlow()
     fun setReadInApp(on: Boolean) { prefs.edit().putBoolean("readInApp", on).apply(); _readInApp.value = on }
 
+    /** Try the site's Firefox home-screen app first (Firefox's web-app mode). */
+    private val _firefoxApp = MutableStateFlow(prefs.getBoolean("firefoxApp", true))
+    val firefoxApp: StateFlow<Boolean> = _firefoxApp.asStateFlow()
+    fun setFirefoxApp(on: Boolean) { prefs.edit().putBoolean("firefoxApp", on).apply(); _firefoxApp.value = on }
+
     /** The sites you read on, main one first: Read now searches them for a comic with no link. */
     private val _readSites = MutableStateFlow(com.splishsplash.toonshelf.data.ReadSite.decode(prefs.getString("readSites", null)))
     val readSites: StateFlow<List<com.splishsplash.toonshelf.data.ReadSite>> = _readSites.asStateFlow()

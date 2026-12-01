@@ -173,6 +173,7 @@ class DetailViewModel(private val c: AppContainer, val id: Long) : ViewModel() {
     fun dismissFinish() { _finish.value = null }
 
     val readInApp = c.prefs.readInApp
+    val firefoxApp = c.prefs.firefoxApp
 
     /** The sites you read on (Settings › Where you read). */
     val readSites = c.prefs.readSites
@@ -279,11 +280,17 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     val sites by vm.readSites.collectAsStateWithLifecycle()
     // In the site's own app when there is one (installed to the home screen, Webtoon…), else the browser.
     val inApp by vm.readInApp.collectAsStateWithLifecycle()
+    val ffApp by vm.firefoxApp.collectAsStateWithLifecycle()
+    // Comics without their own app: the Firefox home-screen app if asked, else ToonShelf's reader.
+    fun readIn(url: String) {
+        if (ffApp && com.splishsplash.toonshelf.ui.components.openFirefoxWebApp(context, url)) return
+        onReadIn(comic.id, url)
+    }
     fun browse(link: String) {
         // Comics: inside ToonShelf, full screen (Settings › Where you read).
         // Sites with their own app installed (Webtoon, Tapas…) open in that app instead.
         if (inApp && comic.kind == MediaKind.COMIC && com.splishsplash.toonshelf.ui.components.appFor(context, com.splishsplash.toonshelf.data.ReadSite.host(link)) == null) {
-            onReadIn(comic.id, if (link.contains("://")) link else "https://$link"); return
+            readIn(if (link.contains("://")) link else "https://$link"); return
         }
         if (!com.splishsplash.toonshelf.ui.components.openReadingLink(context, link)) Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show()
     }
@@ -294,7 +301,7 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     // A reading site, searched for this title: in the site's own app when it has one.
     fun onSite(site: com.splishsplash.toonshelf.data.ReadSite) {
         if (inApp && comic.kind == MediaKind.COMIC && com.splishsplash.toonshelf.ui.components.appFor(context, com.splishsplash.toonshelf.data.ReadSite.host(site.address)) == null) {
-            onReadIn(comic.id, site.searchUrl(comic.title)); return
+            readIn(site.searchUrl(comic.title)); return
         }
         if (!com.splishsplash.toonshelf.ui.components.openReadingLink(context, site.searchUrl(comic.title), com.splishsplash.toonshelf.data.ReadSite.host(site.address), comic.title))
             Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show()

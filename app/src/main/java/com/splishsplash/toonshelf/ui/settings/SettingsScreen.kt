@@ -786,6 +786,15 @@ private fun ReadSitesCard(prefs: com.splishsplash.toonshelf.AppPrefs) {
                 }
                 Switch(checked = inApp, onCheckedChange = prefs::setReadInApp)
             }
+            val ff by prefs.firefoxApp.collectAsStateWithLifecycle()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Use my Firefox home-screen app", style = MaterialTheme.typography.bodyLarge)
+                    Tip("If you added the site to your home screen with Firefox, try opening it there first. Firefox doesn't officially support this, so if it misbehaves, switch it off.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = ff, onCheckedChange = prefs::setFirefoxApp)
+            }
         }
     }
     if (adding) {
