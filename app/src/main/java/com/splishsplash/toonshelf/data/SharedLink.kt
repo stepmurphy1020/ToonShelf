@@ -19,6 +19,34 @@ object SharedLink {
         return urls[0]
     }
 
+    // "…/chapter-123", "…/chapter/123", "…/ch-45", "…/ep12", "chapter=12", "episode_no=45" (Webtoon).
+    private val IN_PATH = Regex("""(?i)(?<![a-z])(?:chapter|chap|ch|episode|ep)s?[-_/.]?(\d{1,5}(?:\.\d)?)(?![\d])""")
+    private val IN_QUERY = Regex("""(?i)[?&](?:chapter|chapter_no|ch|episode|episode_no|ep)=(\d{1,5}(?:\.\d)?)(?![\d])""")
+
+    /** The chapter (or episode) a reading page is on, from its address; null when it doesn't say. */
+    fun chapterIn(url: String?): Double? {
+        val u = url ?: return null
+        val path = u.substringBefore('?').substringAfter("://").substringAfter('/')
+        val m = IN_QUERY.find(u) ?: IN_PATH.findAll(path).lastOrNull() ?: return null
+        return m.groupValues[1].toDoubleOrNull()?.takeIf { it > 0 }
+    }
+
+    /**
+     * [comic] with [link] saved, and its progress moved up to the chapter the page is on (never
+     * down). Plan to read becomes Reading. Returns the updated entry and the chapter it moved to.
+     */
+    fun apply(comic: Comic, link: String): Pair<Comic, Double?> {
+        val ch = chapterIn(link)?.takeIf { comic.kind.hasProgress && it > (comic.chapter ?: 0.0) }
+        val total = comic.totalChapters?.toDouble()
+        val moved = ch?.let { if (total != null && it > total * 3) null else it } // a number in the address that can't be a chapter
+        var c = comic.copy(link = link)
+        if (moved != null) {
+            c = c.copy(chapter = moved)
+            if (c.status == ReadStatus.PLAN_TO_READ) c = c.copy(status = ReadStatus.READING)
+        }
+        return c to moved
+    }
+
     /** How long after "Find on…" a shared link still belongs to that title. */
     const val FRESH_MS = 3L * 60 * 60 * 1000
 }

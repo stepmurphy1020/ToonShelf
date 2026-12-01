@@ -181,10 +181,14 @@ fun ToonShelfNav() {
         val link = sharedLink ?: return@LaunchedEffect
         val target = c.prefs.lookingFor()?.let { c.repository.get(it) }
         if (target != null) {
-            c.repository.update(target.copy(link = link))
+            val (updated, ch) = com.splishsplash.toonshelf.data.SharedLink.apply(target, link)
+            c.repository.update(updated)
             c.prefs.clearLookingFor()
             c.linkHandled()
-            android.widget.Toast.makeText(ctx, "Saved as the link for ${target.title}", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(
+                ctx, "Saved as the link for ${target.title}" + (ch?.let { " · ${target.kind.unit} ${com.splishsplash.toonshelf.data.formatNumber(it)}" } ?: ""),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
             nav.navigate("detail/${target.id}")
         } else if (nav.currentDestination?.route != "link/pick") nav.navigate("link/pick")
     }

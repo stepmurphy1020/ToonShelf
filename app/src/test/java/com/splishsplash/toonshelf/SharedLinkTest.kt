@@ -16,4 +16,28 @@ class SharedLinkTest {
         assertNull(SharedLink.of("two links https://a.com and https://b.com"))
         assertNull(SharedLink.of("no link here"))
     }
+
+    @Test fun chapterFromTheAddress() {
+        assertEquals(123.0, SharedLink.chapterIn("https://reader.example.net/series/solo-leveling/chapter-123")!!, 0.0)
+        assertEquals(45.0, SharedLink.chapterIn("https://reader.example.net/manga/abc/chapter/45/")!!, 0.0)
+        assertEquals(12.5, SharedLink.chapterIn("https://reader.example.net/read/x/ch-12.5")!!, 0.0)
+        assertEquals(87.0, SharedLink.chapterIn("https://www.webtoons.com/en/action/x/episode-87/viewer?title_no=1234&episode_no=87")!!, 0.0)
+        assertEquals(30.0, SharedLink.chapterIn("https://site.example/read?id=55&chapter=30")!!, 0.0)
+        // Series pages and ids don't count.
+        assertNull(SharedLink.chapterIn("https://www.webtoons.com/en/action/x/list?title_no=1234"))
+        assertNull(SharedLink.chapterIn("https://reader.example.net/series/solo-leveling"))
+        assertNull(SharedLink.chapterIn("https://reader.example.net/search?q=chapter"))
+    }
+
+    @Test fun progressOnlyGoesForward() {
+        val c = com.splishsplash.toonshelf.data.Comic(title = "X", chapter = 50.0, status = com.splishsplash.toonshelf.data.ReadStatus.PLAN_TO_READ)
+        val (up, ch) = SharedLink.apply(c, "https://r.example/x/chapter-60")
+        assertEquals(60.0, up.chapter!!, 0.0)
+        assertEquals(60.0, ch!!, 0.0)
+        assertEquals(com.splishsplash.toonshelf.data.ReadStatus.READING, up.status)
+        val (same, none) = SharedLink.apply(c, "https://r.example/x/chapter-40")
+        assertEquals(50.0, same.chapter!!, 0.0)
+        assertNull(none)
+        assertEquals("https://r.example/x/chapter-40", same.link)
+    }
 }

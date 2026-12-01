@@ -64,9 +64,13 @@ fun LinkPickScreen(onBack: () -> Unit, onSaved: (Long) -> Unit) {
                         Modifier.fillMaxWidth().clickable {
                             val l = link ?: return@clickable
                             scope.launch {
-                                c.repository.update(comic.copy(link = l))
+                                val (updated, ch) = com.splishsplash.toonshelf.data.SharedLink.apply(comic, l)
+                                c.repository.update(updated)
                                 c.linkHandled()
-                                Toast.makeText(context, "Saved as the link for ${comic.title}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context, "Saved as the link for ${comic.title}" + (ch?.let { " · ${comic.kind.unit} ${com.splishsplash.toonshelf.data.formatNumber(it)}" } ?: ""),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                                 onSaved(comic.id)
                             }
                         }.padding(vertical = 8.dp),
