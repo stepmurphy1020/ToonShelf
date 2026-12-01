@@ -422,11 +422,11 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishspl
             onDismiss = { details = null },
             onOpen = { open(it) },
             onAdd = { added(r); details = null },
-            onRead = { link ->
-                // Reading it now: it goes on your shelf as Reading, then the site opens.
+            onRead = { site ->
+                // Reading it now: it goes on your shelf as Reading, then the site opens (in its app when it has one).
                 vm.add(r, reading = true) { t -> Toast.makeText(context, "$t added to Reading", Toast.LENGTH_SHORT).show() }
                 details = null
-                open(link)
+                com.splishsplash.toonshelf.ui.components.openReadingLink(context, site.searchUrl(r.title), com.splishsplash.toonshelf.data.ReadSite.host(site.address), r.title)
             },
             onHide = { vm.hide(r); details = null },
             onDone = { vm.alreadyDone(r); details = null; onAddDraft(r.kind.mediaKind) },
@@ -522,7 +522,7 @@ private fun RecRow(r: Rec, plan: String, onOpen: () -> Unit, onAdd: () -> Unit, 
 @Composable
 private fun RecDetails(
     r: Rec, plan: String, readOn: com.splishsplash.toonshelf.data.ReadSite?,
-    onDismiss: () -> Unit, onOpen: (String?) -> Unit, onAdd: () -> Unit, onHide: () -> Unit, onRead: (String) -> Unit,
+    onDismiss: () -> Unit, onOpen: (String?) -> Unit, onAdd: () -> Unit, onHide: () -> Unit, onRead: (com.splishsplash.toonshelf.data.ReadSite) -> Unit,
     onDone: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
@@ -545,7 +545,7 @@ private fun RecDetails(
             }
             if (r.because.isNotEmpty()) Text("Because you liked " + r.because.take(3).joinToString(", "), style = MaterialTheme.typography.bodySmall, color = cs.primary)
             // Read it: on your main reading site, searched for its title.
-            if (readOn != null) ToonButton(onClick = { onRead(readOn.searchUrl(r.title)) }, modifier = Modifier.fillMaxWidth()) { Text("Read on ${readOn.name}") }
+            if (readOn != null) ToonButton(onClick = { onRead(readOn) }, modifier = Modifier.fillMaxWidth()) { Text("Read on ${readOn.name}") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToonButton(onClick = onAdd, modifier = Modifier.weight(1f), kind = if (readOn != null) ButtonKind.OUTLINED else ButtonKind.PRIMARY) { Text("+ $plan") }
                 ToonButton(onClick = onHide, modifier = Modifier.weight(1f), kind = ButtonKind.OUTLINED) { Text("Not for me") }

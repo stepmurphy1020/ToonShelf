@@ -485,7 +485,6 @@ fun CardDetailScreen(
         val binder = st.binders.firstOrNull { it.id == c.binderId && it.kind == BinderKind.BINDER }.takeIf { !isPreview }
         val smart = st.binders.filter { it.kind == BinderKind.SMART && SmartRule.decode(it.rule).matches(c) }
         val tiles = MarketLinks.tiles(c, info?.info, finish)
-        val priced = tiles.filter { it.price != null }
         val history by remember(c.id, isPreview) {
             if (isPreview || c.id == 0L) kotlinx.coroutines.flow.flowOf(emptyList()) else vm.priceHistory(c.id)
         }.collectAsStateWithLifecycle(emptyList())
@@ -539,95 +538,21 @@ fun CardDetailScreen(
                         if (c.isGraded && !isPreview) ThemedPill("${c.grader?.label} ${c.grade}", cs.primary, cs.onPrimary)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ThemedBox("Owned", when { owned > 0 -> "×$owned"; wanted -> "Wanted"; else -> "–" }, Modifier.weight(1f))
-                        ThemedBox(if (custom != null) "Market (custom)" else "Market", market?.let(::formatMoney) ?: "–", Modifier.weight(1f))
-                    }
-                }
-            }
-
-            // What your copies are worth.
-            ThemedText("Value", valueLine(owned, wanted, market, c.purchasePrice.takeIf { !isPreview }, c.priceAtAdd.takeIf { !isPreview }), muted = owned == 0)
-
-            // Prices beside their history.
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (priced.isNotEmpty()) ThemedPanel(Modifier.weight(1f).fillMaxHeight()) {
-                    ThemedHeading("Prices", finish.label)
-                    val top = priced.maxOf { it.price!! }.takeIf { it > 0 } ?: 1.0
-                    val colors = listOf(Color(0xFF17C8C2), Color(0xFF2F80ED), Color(0xFFF4B400), Color(0xFF7C6CF0), cs.onSurfaceVariant)
-                    priced.forEachIndexed { i, m -> ThemedBar(m.market, (m.price!! / top).toFloat(), colors[i % colors.size], shortMoney(m.currency, m.price)) }
-                }
-                ThemedPanel(Modifier.weight(1f).fillMaxHeight()) {
-                    ThemedHeading("Price history", if (history.size >= 2) "${history.size} days" else null)
-                    PriceChart(
-                        history.map { it.day to it.price }, Modifier.fillMaxWidth(), height = 56.dp,
-                        emptyText = if (isPreview) "Add it to start tracking its price." else "Fills in day by day as prices update.",
-                    )
-                    if (history.size >= 2) {
-                        val d = history.last().price - history.first().price
-                        Text(
-                            (if (d >= 0) "+" else "−") + formatMoney(kotlin.math.abs(d)) + " since tracking began",
-                            style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = cs.onSurfaceVariant,
+                        // Your own card: tap Owned to set how many, Market to set your own price.
+                        val mine = !isPreview && !st.readOnly
+                        ThemedBox(
+                            if (mine && !c.wishlist && !c.isGraded) "Owned ✎" else "Owned", when { owned > 0 -> "×$owned"; wanted -> "Wanted"; else -> "–" },
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = mine && !c.wishlist && !c.isGraded) { editingField = "copies" },
+                        )
+                        ThemedBox(
+                            (if (custom != null) "Market (custom)" else "Market") + if (mine) " ✎" else "", market?.let(::formatMoney) ?: "–",
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = mine) { editingField = "custom" },
                         )
                     }
                 }
             }
 
-            // The Pokémon's evolution line: your cards of each stage in colour, the rest greyed.
-            if (evo.isNotEmpty()) {
-                val dex = com.splishsplash.toonshelf.collection.Pokedex
-                val caught = remember(st.cards, evo) { dex.caught(st.cards, dex.cached) }
-                val me = remember(c.name, evo) { dex.speciesOf(c.name, dex.index(dex.cached))?.number }
-                val all = evo.flatten()
-                ThemedPanel {
-                    ThemedHeading("Evolution line", if (all.size > 1) "you own ${all.count { caught.containsKey(it.number) }} of ${all.size}" else "doesn't evolve")
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                        evo.forEachIndexed { si, stage ->
-                            stage.forEachIndexed { j, e ->
-                                if (si > 0 || j > 0) Text(if (j == 0) "→" else "/", Modifier.padding(horizontal = 6.dp), color = cs.onSurfaceVariant, fontWeight = FontWeight.Bold)
-                                EvolutionStage(e, caught[e.number]?.firstOrNull(), current = e.number == me, onOpen = onOpenCard)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Key info: the database's details, then yours.
-            ThemedPanel(tilt = 0.6f) {
-                ThemedHeading("Key info")
-                info?.info?.details?.forEach { (k, v) -> InfoLine(k, v) } ?: run {
-                    InfoLine("Number", c.number?.let { n -> c.setTotal?.let { "$n/$it" } ?: n })
-                    InfoLine("Rarity", c.rarity)
-                }
-                InfoLine("Set", c.setName)
-                InfoLine("Game", c.game.label)
-                if (!isPreview) {
-                    // Yours: tap a line to change it.
-                    val canEdit = !st.readOnly
-                    @Composable fun line(label: String, value: String?, key: String, show: Boolean = true) {
-                        if (!show) return
-                        if (canEdit) EditLine(label, value) { editingField = key } else InfoLine(label, value)
-                    }
-                    line("Finish", c.finish.label, "finish")
-                    line("Condition", c.condition?.label, "condition")
-                    line("Language", c.language, "language")
-                    if (c.isGraded) InfoLine("Graded", "${c.grader?.label} ${c.grade}")
-                    line("Cert number", c.certNumber, "cert", show = c.isGraded || c.certNumber != null)
-                    line("Player", c.subject, "player", show = c.game == CardGame.SPORTS || c.subject != null)
-                    line("Team", c.team, "team", show = c.game == CardGame.SPORTS || c.team != null)
-                    line("Year", c.year, "year")
-                    InfoLine("Folders", (listOfNotNull(binder?.name) + smart.map { it.name + " (smart)" }).joinToString(" · ").ifEmpty { "None yet" })
-                }
-                if (info == null && c.sourceId != null) Text("More details load when you're online.", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-            }
-
-            // The same card in Japanese (Pokémon cards that aren't Japanese already).
-            if (c.game == CardGame.POKEMON && !c.language.equals("Japanese", true) && c.sourceId?.startsWith("tcgdex-ja:") != true) {
-                JapaneseVersions(vm, c, mine = !isPreview && !st.readOnly, onOpen = onPreviewCard) { r ->
-                    vm.switchTo(c, r); toast("${c.name} is now the Japanese ${r.setName ?: ""} printing")
-                }
-            }
-
-            // Actions.
+            // What you can do with it: right under the card.
             if (!st.readOnly) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemedAction("+1 Copy", main = true, key = 6, modifier = Modifier.weight(1f)) {
@@ -654,6 +579,88 @@ fun CardDetailScreen(
                 }
             }
 
+            // Value: what your copies are worth, what you paid, your own price, and the price over time, in one place.
+            ThemedPanel {
+                ThemedHeading("Value", c.priceUpdatedAt?.takeIf { !isPreview }?.let { "updated " + DateUtils.getRelativeTimeSpanString(it) })
+                Text(
+                    valueLine(owned, wanted, market, c.purchasePrice.takeIf { !isPreview }, c.priceAtAdd.takeIf { !isPreview }),
+                    style = MaterialTheme.typography.bodyMedium, color = if (owned == 0) cs.onSurfaceVariant else cs.onSurface,
+                )
+                if (!isPreview && c.isGraded && c.manualValue == null) Text(
+                    "Market prices are for raw (ungraded) copies. Set a custom market price for this slab.",
+                    style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+                )
+                if (!isPreview && !st.readOnly) YourPrice(vm, c)
+                PriceChart(
+                    history.map { it.day to it.price }, Modifier.fillMaxWidth(), height = 56.dp,
+                    emptyText = if (isPreview) "Add it to start tracking its price." else "Price history fills in day by day.",
+                )
+                if (history.size >= 2) {
+                    val d = history.last().price - history.first().price
+                    Text(
+                        (if (d >= 0) "+" else "−") + formatMoney(kotlin.math.abs(d)) + " over ${history.size} days",
+                        style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Marketplaces: each one's price for this finish, and a tap to buy / check sold listings there.
+            SectionLabel("Marketplaces · ${finish.label}")
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(tiles) { m -> MarketTile(m) { m.url?.let { u -> runCatching { uri.openUri(u) } } } }
+            }
+
+            // Price alert.
+            if (!isPreview && !st.readOnly) PricePanel(vm, c)
+
+            // The Pokémon's evolution line: your cards of each stage in colour, the rest greyed.
+            if (evo.isNotEmpty()) {
+                val dex = com.splishsplash.toonshelf.collection.Pokedex
+                val caught = remember(st.cards, evo) { dex.caught(st.cards, dex.cached) }
+                val me = remember(c.name, evo) { dex.speciesOf(c.name, dex.index(dex.cached))?.number }
+                val all = evo.flatten()
+                ThemedPanel {
+                    ThemedHeading("Evolution line", if (all.size > 1) "you own ${all.count { caught.containsKey(it.number) }} of ${all.size}" else "doesn't evolve")
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        evo.forEachIndexed { si, stage ->
+                            stage.forEachIndexed { j, e ->
+                                if (si > 0 || j > 0) Text(if (j == 0) "→" else "/", Modifier.padding(horizontal = 6.dp), color = cs.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                                EvolutionStage(e, caught[e.number]?.firstOrNull(), current = e.number == me, onOpen = onOpenCard)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The same card in Japanese (Pokémon cards that aren't Japanese already).
+            if (c.game == CardGame.POKEMON && !c.language.equals("Japanese", true) && c.sourceId?.startsWith("tcgdex-ja:") != true) {
+                JapaneseVersions(vm, c, mine = !isPreview && !st.readOnly, onOpen = onPreviewCard) { r ->
+                    vm.switchTo(c, r); toast("${c.name} is now the Japanese ${r.setName ?: ""} printing")
+                }
+            }
+
+            // Details: the database's facts not shown above, then yours (tap to change).
+            ThemedPanel(tilt = 0.6f) {
+                ThemedHeading("Details")
+                // Number, rarity, set and game are in the header already.
+                info?.info?.details?.filter { (k, _) -> k !in setOf("Number", "Rarity", "Set", "Released set") }?.forEach { (k, v) -> InfoLine(k, v) }
+                if (!isPreview) {
+                    val canEdit = !st.readOnly
+                    @Composable fun line(label: String, value: String?, key: String, show: Boolean = true) {
+                        if (!show) return
+                        if (canEdit) EditLine(label, value) { editingField = key } else InfoLine(label, value)
+                    }
+                    line("Finish", c.finish.label, "finish")
+                    line("Condition", c.condition?.label, "condition")
+                    line("Language", c.language, "language")
+                    line("Cert number", c.certNumber, "cert", show = c.isGraded || c.certNumber != null)
+                    line("Player", c.subject, "player", show = c.game == CardGame.SPORTS || c.subject != null)
+                    line("Team", c.team, "team", show = c.game == CardGame.SPORTS || c.team != null)
+                    line("Year", c.year, "year")
+                }
+                if (info == null && c.sourceId != null) Text("More details load when you're online.", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            }
+
             // How much of its set you have.
             c.setTotal?.takeIf { it > 0 && c.setName != null }?.let { total ->
                 val have = st.cards.filter { !it.wishlist && it.game == c.game && it.setName == c.setName }.mapNotNull { it.number?.lowercase() }.distinct().size
@@ -661,45 +668,6 @@ fun CardDetailScreen(
                     ThemedHeading("Set progress", "$have of $total · ${c.setName}")
                     ThemedBar("Set", have.toFloat() / total, cs.primary, "${(have * 100 / total).coerceAtMost(100)}%")
                 }
-            }
-
-            // Variants.
-            if (variants.size > 1) {
-                SectionLabel("Variants")
-                variants.forEach { f -> VariantRow(f, f == finish, ownedIn(f), info?.priceFor(f)) { shownFinish = f } }
-            }
-
-            // Marketplaces.
-            SectionLabel("Marketplaces")
-            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(tiles) { m -> MarketTile(m) { m.url?.let { u -> runCatching { uri.openUri(u) } } } }
-            }
-            Text(
-                "Market estimates from the card databases. Tiles without a price open a search; eBay shows sold listings.",
-                style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
-            )
-
-            // Your copy: its value, then price alerts.
-            if (!isPreview) {
-                ToonCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (c.wishlist) "On the wishlist" else "Your copy", style = MaterialTheme.typography.titleSmall)
-                        c.marketPrice?.let { ValueRow("Market price (each)", formatMoney(it)) }
-                        c.manualValue?.let { ValueRow("Custom market price (each)", formatMoney(it)) }
-                        if (c.quantity > 1) ValueRow("Copies", "×${c.quantity}")
-                        if (!c.wishlist) ValueRow("Total", formatMoney(c.totalValue))
-                        c.purchasePrice?.let { ValueRow("Paid (each)", formatMoney(it)) }
-                        c.priceUpdatedAt?.let {
-                            Text("Price updated " + DateUtils.getRelativeTimeSpanString(it), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                        }
-                        if (c.isGraded && c.manualValue == null) Text(
-                            "Market prices are for raw (ungraded) copies. Set a custom market price for this slab.",
-                            style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
-                        )
-                        if (!st.readOnly) YourPrice(vm, c)
-                    }
-                }
-                if (!st.readOnly) PricePanel(vm, c)
             }
 
             // Folders: its binder, the smart folders it shows up in, decks.
@@ -790,6 +758,14 @@ fun CardDetailScreen(
             "team" -> text("Team", card.team) { k, v -> k.copy(team = v) }()
             "cert" -> text("Cert number", card.certNumber, KeyboardType.Number) { k, v -> k.copy(certNumber = v) }()
             "notes" -> text("Notes", card.notes, multiline = true) { k, v -> k.copy(notes = v.orEmpty()) }()
+            "copies" -> com.splishsplash.toonshelf.ui.components.TextEditDialog(
+                "Copies of this ${card.finish.label.lowercase()} card", card.quantity.toString(), done, KeyboardType.Number,
+                hint = "To remove the card, use the bin at the top.",
+            ) { v -> v?.toIntOrNull()?.takeIf { it >= 1 }?.let { vm.saveCard(card.copy(quantity = it)) }; done() }
+            "custom" -> com.splishsplash.toonshelf.ui.components.TextEditDialog(
+                "Custom market price each ($)", card.manualValue?.let { "%.2f".format(it) }, done, KeyboardType.Decimal,
+                hint = "Used instead of the market price in your totals. Leave empty to go back to the market price.",
+            ) { v -> vm.saveCard(card.copy(manualValue = v?.replace(',', '.')?.replace("$", "")?.trim()?.toDoubleOrNull()?.takeIf { it >= 0 })); done() }
         }
     }
     if (confirm && card != null) AlertDialog(
@@ -870,12 +846,6 @@ private fun energyColor(type: String) = when (type.lowercase()) {
     "dragon" -> Color(0xFFA6862A)
     "fairy" -> Color(0xFFD9679F)
     else -> Color(0xFF8A8A8A)
-}
-
-@Composable
-private fun ValueRow(label: String, value: String) = Row {
-    Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(value, style = MaterialTheme.typography.bodyMedium.merge(TabularNums), fontWeight = FontWeight.SemiBold)
 }
 
 @Composable

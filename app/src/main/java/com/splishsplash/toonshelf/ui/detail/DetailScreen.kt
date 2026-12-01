@@ -282,16 +282,21 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     // Comics without a reading link (none, or just its AniList / MangaUpdates info page): search your main reading site.
     val readingLink = comic.link?.takeIf { comic.kind != MediaKind.COMIC || com.splishsplash.toonshelf.data.ReadSite.isReadingLink(it, sites) }
     val searchSite = sites.firstOrNull().takeIf { comic.kind == MediaKind.COMIC && readingLink == null }
-    var askStart by remember { mutableStateOf<String?>(null) }
+    var askStart by remember { mutableStateOf<com.splishsplash.toonshelf.data.ReadSite?>(null) }
+    // A reading site, searched for this title: in the site's own app when it has one.
+    fun onSite(site: com.splishsplash.toonshelf.data.ReadSite) {
+        if (!com.splishsplash.toonshelf.ui.components.openReadingLink(context, site.searchUrl(comic.title), com.splishsplash.toonshelf.data.ReadSite.host(site.address), comic.title))
+            Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show()
+    }
     // Searching a site: remember it, so a page shared back from there becomes this title's link.
     // On Plan to read, ask whether you're starting it (or just looking).
-    fun search(url: String) {
+    fun search(site: com.splishsplash.toonshelf.data.ReadSite) {
         vm.lookingFor()
-        if (comic.status == ReadStatus.PLAN_TO_READ) askStart = url else browse(url)
+        if (comic.status == ReadStatus.PLAN_TO_READ) askStart = site else onSite(site)
     }
     val open: () -> Unit = {
         val link = readingLink?.takeIf { it.isNotBlank() }
-        if (link != null) { vm.startReading(); browse(link) } else searchSite?.let { search(it.searchUrl(comic.title)) }
+        if (link != null) { vm.startReading(); browse(link) } else searchSite?.let { search(it) }
     }
 
     Column(
@@ -362,7 +367,7 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         val others = if (comic.kind == MediaKind.COMIC) sites.filter { readingLink != null || it != searchSite } else emptyList()
         if (others.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (readingLink != null) "Find on" else "Or on", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-            others.forEach { s -> ThemedPill(s.name, cs.secondaryContainer, cs.onSecondaryContainer) { search(s.searchUrl(comic.title)) } }
+            others.forEach { s -> ThemedPill(s.name, cs.secondaryContainer, cs.onSecondaryContainer) { search(s) } }
         }
         if (comic.kind == MediaKind.COMIC && sites.isEmpty() && readingLink == null) Text(
             "Add the sites you read on in Settings › Where you read, and Read now will search them for this title.",
@@ -466,12 +471,6 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             comic.releaseNote?.let { ThemedKeyLine("Latest", it) }
         }
 
-        place?.let { p ->
-            ThemedPanel {
-                ThemedHeading("Shelf progress", "${p.completed} of ${p.total} completed")
-                ThemedBar("Shelf", if (p.total > 0) p.completed.toFloat() / p.total else 0f, cs.primary, if (p.total > 0) "${p.completed * 100 / p.total}%" else "–")
-            }
-        }
     }
 
     if (extrasDialog) ExtrasDialog(comic.extraChapters, onDismiss = { extrasDialog = false }) { vm.setExtras(it); extrasDialog = false }
@@ -490,13 +489,13 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         )
     }
 
-    askStart?.let { url ->
+    askStart?.let { site ->
         AlertDialog(
             onDismissRequest = { askStart = null },
             title = { Text("Start reading ${comic.title}?") },
             text = { Text("It moves from Plan to read to Reading, with today as Started.") },
-            confirmButton = { ToonButton(onClick = { vm.startReading(); askStart = null; browse(url) }, small = true) { Text("Yes, start") } },
-            dismissButton = { TextButton(onClick = { askStart = null; browse(url) }) { Text("Just looking") } },
+            confirmButton = { ToonButton(onClick = { vm.startReading(); askStart = null; onSite(site) }, small = true) { Text("Yes, start") } },
+            dismissButton = { TextButton(onClick = { askStart = null; onSite(site) }) { Text("Just looking") } },
         )
     }
 

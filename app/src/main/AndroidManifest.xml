@@ -10,6 +10,12 @@
 
     <queries>
         <package android:name="com.samsung.android.app.notes" />
+        <!-- Which app opens a reading site's pages (a site installed to the home screen, Webtoon…), so Read now can open it there. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <application

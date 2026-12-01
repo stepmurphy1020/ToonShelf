@@ -82,6 +82,8 @@ private val StepBasedEasing = androidx.compose.animation.core.Easing { if (it < 
 /** A panel: a terminal frame, an arcade window, a manga panel (slightly tilted), or a card. */
 @Composable
 fun ThemedPanel(modifier: Modifier = Modifier, tilt: Float = 0f, content: @Composable ColumnScope.() -> Unit) {
+    // Full width always, however little is in it (side-by-side panels get their share from weight()).
+    @Suppress("NAME_SHADOWING") val modifier = modifier.fillMaxWidth()
     val s = LocalToonStyle.current
     val cs = MaterialTheme.colorScheme
     val inner = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
