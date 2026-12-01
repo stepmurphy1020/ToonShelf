@@ -74,21 +74,25 @@ fun formatNumber(value: Double): String =
 fun formatScore(score: Double): String = formatNumber(score)
 
 /** "Ch 45 / 120", "Ep 12 / 24", "Ch 120 + 5 extras"; movies show their status instead. */
+/** How many there are to read: the total, or for ongoing series the latest chapter out, whichever is more. */
+fun Comic.outOf(): Double? = listOfNotNull(totalChapters?.toDouble(), latestRelease).maxOrNull()?.takeIf { it > 0 }
+
 fun Comic.progressLabel(): String {
     if (!kind.hasProgress) return if (status == ReadStatus.COMPLETED) "Watched" else status.labelFor(kind)
     val u = kind.unit
     val ch = chapter
+    val of = outOf()?.let(::formatNumber)
     val base = when {
-        ch == null && totalChapters == null -> if (kind == MediaKind.COMIC) "No chapter yet" else "No episode yet"
-        ch == null -> "$u – / $totalChapters"
-        totalChapters != null -> "$u ${formatNumber(ch)} / $totalChapters"
+        ch == null && of == null -> if (kind == MediaKind.COMIC) "No chapter yet" else "No episode yet"
+        ch == null -> "$u – / $of"
+        of != null -> "$u ${formatNumber(ch)} / $of"
         else -> "$u ${formatNumber(ch)}"
     }
     return if (extraChapters > 0) "$base + $extraChapters extra${if (extraChapters == 1) "" else "s"}" else base
 }
 
 fun Comic.progressFraction(): Float? {
-    val total = totalChapters ?: return null
+    val total = outOf() ?: return null
     if (total <= 0) return null
     return ((chapter ?: 0.0) / total).toFloat().coerceIn(0f, 1f)
 }

@@ -1,5 +1,6 @@
 package com.splishsplash.toonshelf.online
 
+import com.splishsplash.toonshelf.data.outOf
 import com.splishsplash.toonshelf.data.Comic
 import com.splishsplash.toonshelf.data.ComicRepository
 import com.splishsplash.toonshelf.data.MediaKind
@@ -105,7 +106,11 @@ class Enricher(
     private enum class Outcome { MATCHED, UNMATCHED, OFFLINE }
 
     /** A comic with no chapter count at all: no total, and no latest chapter from the daily check. */
-    fun needsCount(c: Comic): Boolean = c.kind == MediaKind.COMIC && c.totalChapters == null && (c.latestRelease ?: 0.0) <= 0.0
+    fun needsCount(c: Comic): Boolean = c.kind == MediaKind.COMIC && (
+        (c.totalChapters == null && (c.latestRelease ?: 0.0) <= 0.0) ||
+            // A total that's behind where you are ("Ch 115 / 100"): out of date.
+            (c.chapter != null && (c.outOf() ?: 0.0) in 0.1..(c.chapter - 0.5))
+        )
 
     /**
      * Fills a comic's chapter count from MangaUpdates (it tracks the latest chapter of nearly every
@@ -128,7 +133,10 @@ class Enricher(
         val (muId, latest, finished) = found
         val now = repo.get(id) ?: return
         var next = now.copy(mangaUpdatesId = now.mangaUpdatesId ?: muId)
-        if (latest != null && latest > 0) next = if (finished) next.copy(totalChapters = latest.toInt()) else next.copy(latestRelease = latest)
+        if (latest != null && latest > 0) next =
+            if (finished) next.copy(totalChapters = latest.toInt())
+            // Ongoing: the latest out; an old total that's behind it no longer counts.
+            else next.copy(latestRelease = latest, totalChapters = next.totalChapters?.takeIf { it >= latest })
         if (next != now) repo.update(next, touch = false)
         kotlinx.coroutines.delay(600)
     }
