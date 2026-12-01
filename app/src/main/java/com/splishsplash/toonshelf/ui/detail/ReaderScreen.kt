@@ -62,7 +62,8 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
         val host = ReadSite.host(page)
         val s = site.value ?: return
         if (isSearch(host) || !sameSite(host, s)) return
-        scope.launch {
+        // The app's own scope: it still saves as the reader closes.
+        c.appScope.launch {
             val comic = c.repository.get(comicId) ?: return@launch
             val (updated, _) = SharedLink.apply(comic, page)
             if (updated != comic) c.repository.update(updated)
@@ -71,7 +72,8 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
 
     BackHandler { val w = web.value; if (w != null && w.canGoBack()) w.goBack() else onClose() }
     // Logins stay: cookies are written to the phone when the reader closes.
-    DisposableEffect(Unit) { onDispose { android.webkit.CookieManager.getInstance().flush(); web.value?.destroy() } }
+    // Closing the reader: the page you're on is saved (chapter included), then logins are written to the phone.
+    DisposableEffect(Unit) { onDispose { web.value?.url?.let(::visited); android.webkit.CookieManager.getInstance().flush(); web.value?.destroy() } }
     // The whole screen while reading: status and navigation bars hide (swipe from an edge to show them).
     val activity = LocalContext.current as? android.app.Activity
     DisposableEffect(activity) {
@@ -117,6 +119,10 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
                             if (s == null) { site.value = h; return false } // first page after the search: that's the site
                             // Anywhere else (an ad, a tracker): stay where you are.
                             return !sameSite(h, s)
+                        }
+                        // Sites that change chapter without loading a new page (only the address changes).
+                        override fun doUpdateVisitedHistory(view: WebView, page: String?, isReload: Boolean) {
+                            page?.let(::visited)
                         }
                         override fun onPageFinished(view: WebView, page: String) {
                             android.webkit.CookieManager.getInstance().flush()

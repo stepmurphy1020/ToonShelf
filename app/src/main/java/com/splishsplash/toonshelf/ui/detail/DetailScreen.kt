@@ -181,6 +181,29 @@ class DetailViewModel(private val c: AppContainer, val id: Long) : ViewModel() {
     /** You're about to look for it on a reading site: a page you share back to ToonShelf soon after is its link. */
     fun lookingFor() = c.prefs.noteLookingFor(id)
 
+    /**
+     * A TV show's seasons (TVmaze): episodes aired per season, for "S3 · E5". Loaded once per visit;
+     * the total is kept up to date with what's aired, so Completed fills to the last episode out.
+     */
+    private val _seasons = MutableStateFlow<com.splishsplash.toonshelf.online.TvSeasons.Seasons?>(null)
+    val tvSeasons: StateFlow<com.splishsplash.toonshelf.online.TvSeasons.Seasons?> = _seasons.asStateFlow()
+    fun loadSeasons(comic: Comic) {
+        val id = comic.tvmazeId ?: return
+        if (comic.kind != MediaKind.SHOW || _seasons.value != null) return
+        viewModelScope.launch {
+            val s = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.splishsplash.toonshelf.online.TvSeasons.fetch(id) } }.getOrNull() ?: return@launch
+            _seasons.value = s
+            val now = c.repository.get(this@DetailViewModel.id) ?: return@launch
+            if (s.aired > 0 && now.totalChapters != s.aired) c.repository.update(now.copy(totalChapters = s.aired), touch = false)
+        }
+    }
+
+    /** Jump to the start of [season] (episodes before it watched). */
+    fun jumpToSeason(season: Int) {
+        val s = _seasons.value ?: return
+        edit { it.copy(chapter = s.before(season).toDouble()) }
+    }
+
     /** Reading it now: Plan to read becomes Reading (and gets its Started date). */
     fun startReading() = viewModelScope.launch {
         val now = c.repository.get(id) ?: return@launch
@@ -278,6 +301,10 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     val latest = comic.latestRelease?.takeIf { it > (comic.chapter ?: 0.0) }
     val max = (comic.totalChapters?.toDouble() ?: latest ?: comic.chapter)?.takeIf { it > 0 } ?: 1.0
     val sites by vm.readSites.collectAsStateWithLifecycle()
+    val tv by vm.tvSeasons.collectAsStateWithLifecycle()
+    LaunchedEffect(comic.id, comic.tvmazeId) { vm.loadSeasons(comic) }
+    // Shows with seasons: "S3 · E5" instead of a running episode count.
+    val se = tv?.let { s -> s.place((comic.chapter ?: 0.0).toInt()) }
     // In the site's own app when there is one (installed to the home screen, Webtoon…), else the browser.
     val inApp by vm.readInApp.collectAsStateWithLifecycle()
     val ffApp by vm.firefoxApp.collectAsStateWithLifecycle()
@@ -351,7 +378,7 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (comic.kind.hasProgress) ThemedBox(
                         comic.kind.unitLong + " ✎",
-                        (comic.chapter?.let(::formatNumber) ?: "–") + (comic.totalChapters?.let { " / $it" } ?: ""),
+                        se?.let { (sn, ep) -> "S$sn · E$ep" } ?: ((comic.chapter?.let(::formatNumber) ?: "–") + (comic.totalChapters?.let { " / $it" } ?: "")),
                         Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { editing = "progress" },
                     )
                     ThemedBox("Score ✎", comic.score?.let { formatScore(it) + " ★" } ?: "–", Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { editing = "score" })
@@ -396,7 +423,28 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         if (comic.kind.hasProgress) ThemedPanel {
             ThemedHeading(comic.kind.unitLong + "s", comic.progressFraction()?.let { "${(it * 100).toInt()}%" } ?: "ongoing")
             val ch = comic.chapter?.let(::formatNumber) ?: "–"
-            Text(
+            if (se != null && tv != null) {
+                val (sn, ep) = se
+                Text(
+                    "Season $sn · Episode $ep of ${tv!!.counts[sn - 1]}",
+                    Modifier.clip(RoundedCornerShape(6.dp)).clickable { editing = "progress" },
+                    style = MaterialTheme.typography.titleMedium.merge(TabularNums),
+                )
+                Text(
+                    "${formatNumber(comic.chapter ?: 0.0)} of ${tv!!.aired} episodes" + if (tv!!.ended) "" else " aired so far",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+                // Seasons: tap one to jump to its start.
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tv!!.counts.forEachIndexed { i, n ->
+                        val season = i + 1
+                        ThemedPill(
+                            "S$season · $n", if (season == sn) statusColor else cs.secondaryContainer,
+                            if (season == sn) style.onStatus(comic.status) else cs.onSecondaryContainer,
+                        ) { vm.jumpToSeason(season) }
+                    }
+                }
+            } else Text(
                 "${comic.kind.unitLong} $ch" + (comic.totalChapters?.let { " of $it" } ?: "") +
                     (if (comic.extraChapters > 0) "  + ${comic.extraChapters} extra${if (comic.extraChapters == 1) "" else "s"}" else ""),
                 Modifier.clip(RoundedCornerShape(6.dp)).clickable { editing = "progress" },
