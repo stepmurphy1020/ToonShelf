@@ -324,7 +324,6 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
                             }
                         }
                     }
-                    comic.genres.take(2).forEach { ThemedPill(it, cs.secondaryContainer, cs.onSecondaryContainer) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (comic.kind.hasProgress) ThemedBox(
@@ -342,34 +341,63 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             }
         }
 
-        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { editing = "review" }) {
-            ThemedText("Review ✎", comic.review.ifBlank { "No review yet. Tap here to write one." }, muted = comic.review.isBlank())
+        // Read / watch it: right under the chapter and score.
+        val mainLabel = when {
+            // Shows and movies: Watch now only once there's a link to watch it on.
+            comic.kind.isWatch && readingLink.isNullOrBlank() -> null
+            comic.kind.isWatch -> "Watch now"
+            readingLink.isNullOrBlank() && searchSite != null -> "Find on ${searchSite.name}"
+            else -> "Read now"
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (mainLabel != null) ThemedAction(
+                mainLabel, main = true, key = 6, modifier = Modifier.weight(1f),
+                enabled = !readingLink.isNullOrBlank() || searchSite != null, onClick = open,
+            )
+            if (!comic.kind.hasProgress && comic.status != ReadStatus.COMPLETED) {
+                ThemedAction("Mark watched", main = mainLabel == null, key = 7, modifier = Modifier.weight(1f)) { vm.setStatus(ReadStatus.COMPLETED) }
+            }
+        }
+        // Your other reading sites, to try another one.
+        val others = if (comic.kind == MediaKind.COMIC) sites.filter { readingLink != null || it != searchSite } else emptyList()
+        if (others.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (readingLink != null) "Find on" else "Or on", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+            others.forEach { s -> ThemedPill(s.name, cs.secondaryContainer, cs.onSecondaryContainer) { search(s.searchUrl(comic.title)) } }
+        }
+        if (comic.kind == MediaKind.COMIC && sites.isEmpty() && readingLink == null) Text(
+            "Add the sites you read on in Settings › Where you read, and Read now will search them for this title.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+
+        // Progress: where you are, what's out, and the counter, in one place.
+        if (comic.kind.hasProgress) ThemedPanel {
+            ThemedHeading(comic.kind.unitLong + "s", comic.progressFraction()?.let { "${(it * 100).toInt()}%" } ?: "ongoing")
+            val ch = comic.chapter?.let(::formatNumber) ?: "–"
+            Text(
+                "${comic.kind.unitLong} $ch" + (comic.totalChapters?.let { " of $it" } ?: "") +
+                    (if (comic.extraChapters > 0) "  + ${comic.extraChapters} extra${if (comic.extraChapters == 1) "" else "s"}" else ""),
+                Modifier.clip(RoundedCornerShape(6.dp)).clickable { editing = "progress" },
+                style = MaterialTheme.typography.titleMedium.merge(TabularNums),
+            )
+            ThemedBar("Done", ((comic.chapter ?: 0.0) / max).toFloat(), statusColor, comic.progressFraction()?.let { "${(it * 100).toInt()}%" } ?: ch)
+            latest?.let {
+                Text(
+                    "Latest out: ${formatNumber(it)} · ${formatNumber(it - (comic.chapter ?: 0.0))} behind",
+                    style = MaterialTheme.typography.bodySmall, color = cs.tertiary,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemedAction("−1", main = false, key = 2, modifier = Modifier.weight(1f)) { vm.bump(-1) }
+                ThemedAction("+1", main = true, key = 3, modifier = Modifier.weight(1f)) { vm.bump(+1) }
+            }
+            if (comic.kind == MediaKind.COMIC || comic.kind == MediaKind.ANIME) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemedAction("+ Extra", main = false, key = 4, modifier = Modifier.weight(1f)) { vm.addExtra() }
+                ThemedAction("Set extras", main = false, key = 5, modifier = Modifier.weight(1f)) { extrasDialog = true }
+            }
         }
 
-        // Progress beside the key facts.
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (comic.kind.hasProgress) ThemedPanel(Modifier.weight(1f).fillMaxHeight()) {
-                ThemedHeading("Progress", comic.progressFraction()?.let { "${(it * 100).toInt()}%" } ?: "ongoing")
-                ThemedBar("Read", ((comic.chapter ?: 0.0) / max).toFloat(), statusColor, comic.chapter?.let(::formatNumber) ?: "0")
-                latest?.let { ThemedBar("Latest", (it / max).toFloat(), cs.tertiary, formatNumber(it)) }
-                ThemedBar("Score", ((comic.score ?: 0.0) / 10).toFloat(), style.scoreStar, comic.score?.let(::formatScore) ?: "–")
-                latest?.let { ThemedBar("Behind", ((it - (comic.chapter ?: 0.0)) / it).toFloat(), cs.error, formatNumber(it - (comic.chapter ?: 0.0))) }
-            }
-            ThemedPanel(Modifier.weight(1f).fillMaxHeight(), tilt = 0.6f) {
-                ThemedHeading("Key info")
-                ThemedKeyLine("Status", comic.status.labelFor(comic.kind), modifier = Modifier.clickable { statusMenu = true })
-                ThemedKeyLine("Type", "$typeLabel ✎", modifier = Modifier.clickable { editing = if (comic.kind == MediaKind.COMIC) "type" else "kind" })
-                if (comic.kind.hasProgress) ThemedKeyLine(
-                    "Total", (comic.totalChapters?.let { "$it ${comic.kind.unit.lowercase()}" } ?: "–") + " ✎",
-                    modifier = Modifier.clickable { editing = "progress" },
-                )
-                ThemedKeyLine("Started", (comic.startedAt?.let { df.format(Date(it)) } ?: "–") + " ✎", modifier = Modifier.clickable { editing = "started" })
-                ThemedKeyLine("Completed", (comic.completedAt?.let { df.format(Date(it)) } ?: "–") + " ✎", modifier = Modifier.clickable { editing = "completed" })
-                ThemedKeyLine("Added", df.format(Date(comic.addedAt)))
-                ThemedKeyLine("Updated", df.format(Date(comic.updatedAt)))
-                comic.altTitles.firstOrNull()?.let { ThemedKeyLine("Also", it) }
-                comic.linkedSources().takeIf { it.isNotEmpty() }?.let { s -> ThemedKeyLine("Info from", s.joinToString(" · ") { it.label }) }
-            }
+        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { editing = "review" }) {
+            ThemedText("Review ✎", comic.review.ifBlank { "No review yet. Tap here to write one." }, muted = comic.review.isBlank())
         }
 
         // The series: every season of it on your shelf, in order.
@@ -395,23 +423,19 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             }
         }
 
-        // The counter.
-        ThemedPanel {
-            ThemedHeading(comic.kind.unitLong + "s")
-            if (comic.kind.hasProgress) {
-                val ch = comic.chapter?.let(::formatNumber) ?: "–"
-                Text("${comic.kind.unitLong} $ch" + (comic.totalChapters?.let { " of $it" } ?: ""), style = MaterialTheme.typography.titleMedium.merge(TabularNums))
-                if (comic.extraChapters > 0) Text("+ ${comic.extraChapters} extra${if (comic.extraChapters == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                comic.progressFraction()?.let { ThemedBar("Done", it, statusColor, "${(it * 100).toInt()}%") }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemedAction("−1", main = false, key = 2, modifier = Modifier.weight(1f)) { vm.bump(-1) }
-                    ThemedAction("+1", main = true, key = 3, modifier = Modifier.weight(1f)) { vm.bump(+1) }
-                }
-                if (comic.kind == MediaKind.COMIC || comic.kind == MediaKind.ANIME) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemedAction("+ Extra", main = false, key = 4, modifier = Modifier.weight(1f)) { vm.addExtra() }
-                    ThemedAction("Set extras", main = false, key = 5, modifier = Modifier.weight(1f)) { extrasDialog = true }
-                }
-            } else Text("Movies have no counter: set the status to Watched.", color = cs.onSurfaceVariant)
+        // Details: the facts not shown above.
+        ThemedPanel(tilt = 0.6f) {
+            ThemedHeading("Details")
+            ThemedKeyLine("Type", "$typeLabel ✎", modifier = Modifier.clickable { editing = if (comic.kind == MediaKind.COMIC) "type" else "kind" })
+            if (comic.kind.hasProgress) ThemedKeyLine(
+                "Total", (comic.totalChapters?.let { "$it ${comic.kind.unit.lowercase()}" } ?: "–") + " ✎",
+                modifier = Modifier.clickable { editing = "progress" },
+            )
+            ThemedKeyLine("Started", (comic.startedAt?.let { df.format(Date(it)) } ?: "–") + " ✎", modifier = Modifier.clickable { editing = "started" })
+            ThemedKeyLine("Completed", (comic.completedAt?.let { df.format(Date(it)) } ?: "–") + " ✎", modifier = Modifier.clickable { editing = "completed" })
+            ThemedKeyLine("Added", df.format(Date(comic.addedAt)))
+            ThemedKeyLine("Updated", df.format(Date(comic.updatedAt)))
+            comic.linkedSources().takeIf { it.isNotEmpty() }?.let { s -> ThemedKeyLine("Info from", s.joinToString(" · ") { it.label }) }
         }
 
         // Titles and genres: tap to change; Find online links it to the databases and fills in what's missing.
@@ -430,37 +454,17 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
             }
         }
 
-        // Links and sources.
+        // Links: where you read or watch it, and its info page.
         ThemedPanel {
             ThemedHeading("Links")
-            comic.linkedSources().forEach { s -> ThemedKeyLine(s.label, "linked") }
-            val infoOnly = comic.kind == MediaKind.COMIC && !comic.link.isNullOrBlank() && !com.splishsplash.toonshelf.data.ReadSite.isReadingLink(comic.link, sites)
-            if (infoOnly) ThemedKeyLine("Info page", comic.link!!, modifier = Modifier.clickable { browse(comic.link!!) })
+            val infoOnly = !comic.link.isNullOrBlank() && comic.kind == MediaKind.COMIC && !com.splishsplash.toonshelf.data.ReadSite.isReadingLink(comic.link, sites)
             ThemedKeyLine(
                 "Link", (comic.link?.takeIf { it.isNotBlank() && !infoOnly } ?: "Tap to add where you read or watch it") + " ✎",
                 modifier = Modifier.clickable { editing = "link" },
             )
+            if (infoOnly) ThemedKeyLine("Info page", comic.link!!, modifier = Modifier.clickable { browse(comic.link!!) })
             comic.releaseNote?.let { ThemedKeyLine("Latest", it) }
         }
-
-        // Actions.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (comic.kind.hasProgress) ThemedAction("+1 ${comic.kind.unitLong}", main = true, key = 6, modifier = Modifier.weight(1f)) { vm.bump(+1) }
-            else ThemedAction("Mark watched", main = true, key = 6, modifier = Modifier.weight(1f)) { vm.setStatus(ReadStatus.COMPLETED) }
-            ThemedAction(
-                if (comic.kind.isWatch) "Watch now" else if (searchSite != null) "Find on ${searchSite.name}" else "Read now",
-                main = false, key = 7, modifier = Modifier.weight(1f), enabled = !readingLink.isNullOrBlank() || searchSite != null, onClick = open,
-            )
-        }
-        // Search your other reading sites for it.
-        if (comic.kind == MediaKind.COMIC && sites.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Find on", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-            sites.forEach { s -> ThemedPill(s.name, cs.secondaryContainer, cs.onSecondaryContainer) { search(s.searchUrl(comic.title)) } }
-        }
-        if (comic.kind == MediaKind.COMIC && sites.isEmpty() && readingLink == null) Text(
-            "Add the sites you read on in Settings › Where you read, and Read now will search them for this title.",
-            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-        )
 
         place?.let { p ->
             ThemedPanel {

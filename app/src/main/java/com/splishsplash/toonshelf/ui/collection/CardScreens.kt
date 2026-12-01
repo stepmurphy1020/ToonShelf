@@ -2,6 +2,7 @@
 
 package com.splishsplash.toonshelf.ui.collection
 
+import kotlinx.coroutines.async
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -1089,6 +1090,9 @@ data class CardForm(
 )
 
 class CardEditViewModel(private val c: AppContainer, private val editId: Long, binder: Long?, wish: Boolean, game: CardGame?) : ViewModel() {
+    /** Search every game with a card database at once (the default), or just the one picked. */
+    private val _allGames = MutableStateFlow(true)
+    val allGames: StateFlow<Boolean> = _allGames.asStateFlow()
     /** Pokémon only: search Japanese cards (by their English name). */
     private val _japanese = MutableStateFlow(false)
     val japanese: StateFlow<Boolean> = _japanese.asStateFlow()
@@ -1138,7 +1142,7 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
                 _form.value = formOf(p.card).copy(binderId = f.binderId, wishlist = f.wishlist)
                 _editing.value = true
             }
-            is com.splishsplash.toonshelf.collection.PendingScan.Query -> { _form.update { it.copy(game = p.game) }; _japanese.value = p.japanese; runSearch(p.text) }
+            is com.splishsplash.toonshelf.collection.PendingScan.Query -> { _form.update { it.copy(game = p.game) }; _allGames.value = false; _japanese.value = p.japanese; runSearch(p.text) }
             null -> Unit
         }
     }
@@ -1175,6 +1179,7 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
     }
 
     fun setGame(g: CardGame) {
+        _allGames.value = false
         _form.update { it.copy(game = g) }
         c.appContext.getSharedPreferences("cards", 0).edit().putString("lastGame", g.name).apply()
         _search.value = Search()
@@ -1183,13 +1188,27 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
 
     fun setJapanese(on: Boolean) { _japanese.value = on; _search.value.query.takeIf { it.isNotBlank() }?.let(::runSearch) }
 
+    fun searchAllGames() { _allGames.value = true; _search.value.query.takeIf { it.isNotBlank() }?.let(::runSearch) }
+
     fun runSearch(q: String) {
         val g = _form.value.game
-        if (q.isBlank() || !g.hasDatabase) return
+        val all = _allGames.value
+        if (q.isBlank() || (!all && !g.hasDatabase)) return
         _search.value = Search(q, loading = true)
-        val jp = _japanese.value && g == CardGame.POKEMON
+        val jp = _japanese.value && (all || g == CardGame.POKEMON)
         viewModelScope.launch {
-            val r = runCatching { if (jp) c.cards.searchJapanese(q) else c.cards.search(g, q) }
+            val r = runCatching {
+                if (!all) { if (jp) c.cards.searchJapanese(q) else c.cards.search(g, q) }
+                else {
+                    // Every game with a database, side by side; one that's down doesn't stop the rest.
+                    val gamesNow = games.filter { it.hasDatabase }.ifEmpty { listOf(g) }
+                    val answers = gamesNow.map { gm ->
+                        async { runCatching { if (jp && gm == CardGame.POKEMON) c.cards.searchJapanese(q) else c.cards.search(gm, q) } }
+                    }.map { it.await() }
+                    if (answers.all { it.isFailure }) throw answers.first().exceptionOrNull()!!
+                    com.splishsplash.toonshelf.collection.CardWords.rank(q, answers.flatMap { it.getOrNull().orEmpty() }.distinctBy { it.game.name + it.sourceId }) { it.name }
+                }
+            }
             _search.value = r.fold(
                 { list ->
                     Search(q, results = list, error = when {
@@ -1207,6 +1226,7 @@ class CardEditViewModel(private val c: AppContainer, private val editId: Long, b
         val japanese = r.sourceId.startsWith(com.splishsplash.toonshelf.collection.JapaneseCards.PREFIX)
         _form.update {
             it.copy(
+                game = r.game,
                 result = r, name = r.name, setName = r.setName.orEmpty(), setCode = r.setCode.orEmpty(), number = r.number.orEmpty(),
                 rarity = r.rarity.orEmpty(), year = r.year.orEmpty(), finishes = r.finishes, finish = r.finishes.first(),
                 language = if (japanese) "Japanese" else if (it.language.equals("Japanese", true)) "" else it.language,
@@ -1290,6 +1310,7 @@ fun CardEditScreen(vm: CardEditViewModel, onClose: () -> Unit, onSaved: (Long) -
 
 @Composable
 private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEditViewModel, modifier: Modifier) {
+    val all by vm.allGames.collectAsStateWithLifecycle()
     var q by rememberSaveable { mutableStateOf(search.query) }
     LazyVerticalGrid(
         GridCells.Fixed(3), modifier.fillMaxSize().imePadding(),
@@ -1299,11 +1320,12 @@ private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEd
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val japanese by vm.japanese.collectAsStateWithLifecycle()
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (vm.games + f.game).distinct().sortedBy { it.ordinal }.forEach { g -> ToonChip(selected = f.game == g, onClick = { vm.setGame(g) }, label = g.label) }
+                    ToonChip(selected = all, onClick = { vm.searchAllGames() }, label = "All games")
+                    (vm.games + f.game).distinct().sortedBy { it.ordinal }.forEach { g -> ToonChip(selected = !all && f.game == g, onClick = { vm.setGame(g) }, label = g.label) }
                     // Japanese Pokémon cards, found by their English name.
-                    if (f.game == CardGame.POKEMON) ToonChip(selected = japanese, onClick = { vm.setJapanese(!japanese) }, label = "Japanese")
+                    if (f.game == CardGame.POKEMON || all) ToonChip(selected = japanese, onClick = { vm.setJapanese(!japanese) }, label = "Japanese Pokémon")
                 }
-                if (f.game.hasDatabase) {
+                if (f.game.hasDatabase || all) {
                     OutlinedTextField(
                         q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape,
                         placeholder = {
@@ -1331,7 +1353,7 @@ private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEd
                 search.error?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
-        items(search.results, key = { it.sourceId }) { r ->
+        items(search.results, key = { it.game.name + "|" + it.sourceId }) { r ->
             Column(Modifier.fillMaxWidth()) {
                 Box {
                     CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth())
@@ -1339,7 +1361,7 @@ private fun SearchStep(f: CardForm, search: CardEditViewModel.Search, vm: CardEd
                 }
                 Text(r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOfNotNull(r.setCode ?: r.setName, r.number?.let { if (r.setTotal != null && it.all(Char::isDigit)) "$it/${r.setTotal}" else it }).joinToString(" · "),
+                    listOfNotNull(r.game.label.takeIf { all }, r.setCode ?: r.setName, r.number?.let { if (r.setTotal != null && it.all(Char::isDigit)) "$it/${r.setTotal}" else it }).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(formatMoney(r.prices.values.filterNotNull().minOrNull()), style = MaterialTheme.typography.labelSmall.merge(TabularNums))
