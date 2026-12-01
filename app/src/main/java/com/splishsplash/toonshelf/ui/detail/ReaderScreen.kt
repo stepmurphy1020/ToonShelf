@@ -46,6 +46,13 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
     val web = remember { mutableStateOf<WebView?>(null) }
     // The site's address: pages there count; search engines on the way don't.
     val searchHosts = setOf("duckduckgo.com", "google.com", "bing.com")
+    fun isSearch(h: String) = searchHosts.any { h == it || h.endsWith(".$it") }
+    // The reading site, once you're on it: links to anywhere else (ads, trackers) are ignored.
+    val site = remember { mutableStateOf(ReadSite.host(url).takeUnless(::isSearch)) }
+    fun sameSite(h: String, s: String): Boolean {
+        fun base(x: String) = x.split('.').takeLast(2).joinToString(".")
+        return h == s || h.endsWith(".$s") || base(h) == base(s)
+    }
 
     fun visited(page: String) {
         if (comicId <= 0) return
@@ -59,7 +66,8 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
     }
 
     BackHandler { val w = web.value; if (w != null && w.canGoBack()) w.goBack() else onClose() }
-    DisposableEffect(Unit) { onDispose { web.value?.destroy() } }
+    // Logins stay: cookies are written to the phone when the reader closes.
+    DisposableEffect(Unit) { onDispose { android.webkit.CookieManager.getInstance().flush(); web.value?.destroy() } }
 
     Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
         AndroidView(
@@ -69,11 +77,29 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
                     settings.domStorageEnabled = true
                     settings.loadWithOverviewMode = true
                     settings.useWideViewPort = true
+                    // Log in to the site once and stay logged in (its own and its login provider's cookies).
+                    android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                    android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    // Pop-up windows (ads) don't open at all.
+                    settings.setSupportMultipleWindows(true)
+                    settings.javaScriptCanOpenWindowsAutomatically = false
                     webViewClient = object : WebViewClient() {
                         // Stay in here for the site's own pages.
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                            !(request.url.scheme == "http" || request.url.scheme == "https")
-                        override fun onPageFinished(view: WebView, page: String) { visited(page) }
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val u = request.url
+                            if (u.scheme != "http" && u.scheme != "https") return true
+                            if (!request.isForMainFrame) return false
+                            val h = (u.host ?: return true).removePrefix("www.")
+                            if (isSearch(h)) return false
+                            val s = site.value
+                            if (s == null) { site.value = h; return false } // first page after the search: that's the site
+                            // Anywhere else (an ad, a tracker): stay where you are.
+                            return !sameSite(h, s)
+                        }
+                        override fun onPageFinished(view: WebView, page: String) {
+                            android.webkit.CookieManager.getInstance().flush()
+                            visited(page)
+                        }
                     }
                     loadUrl(url)
                     web.value = this
