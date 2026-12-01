@@ -298,8 +298,11 @@ class RecsViewModel(private val c: AppContainer, val section: Section) : ViewMod
         return out
     }
 
-    fun add(r: Rec, done: (String) -> Unit) = viewModelScope.launch {
-        c.repository.add(r.toComic())
+    /** Adds it to your shelf: Plan to read / watch, or Reading when you're starting it now ([reading]). */
+    fun add(r: Rec, reading: Boolean = false, done: (String) -> Unit) = viewModelScope.launch {
+        val id = c.repository.add(r.toComic().let { if (reading) it.copy(status = com.splishsplash.toonshelf.data.ReadStatus.READING, startedAt = System.currentTimeMillis()) else it })
+        // Reading it now on your site: a page you share back soon after becomes its link.
+        if (reading) c.prefs.noteLookingFor(id)
         _state.value = _state.value.copy(results = _state.value.results.filter { it.key != r.key })
         done(r.title)
     }
@@ -398,6 +401,12 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit) {
             onDismiss = { details = null },
             onOpen = { open(it) },
             onAdd = { added(r); details = null },
+            onRead = { link ->
+                // Reading it now: it goes on your shelf as Reading, then the site opens.
+                vm.add(r, reading = true) { t -> Toast.makeText(context, "$t added to Reading", Toast.LENGTH_SHORT).show() }
+                details = null
+                open(link)
+            },
             onHide = { vm.hide(r); details = null },
         )
     }
@@ -491,7 +500,7 @@ private fun RecRow(r: Rec, plan: String, onOpen: () -> Unit, onAdd: () -> Unit, 
 @Composable
 private fun RecDetails(
     r: Rec, plan: String, readOn: com.splishsplash.toonshelf.data.ReadSite?,
-    onDismiss: () -> Unit, onOpen: (String?) -> Unit, onAdd: () -> Unit, onHide: () -> Unit,
+    onDismiss: () -> Unit, onOpen: (String?) -> Unit, onAdd: () -> Unit, onHide: () -> Unit, onRead: (String) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -513,7 +522,7 @@ private fun RecDetails(
             }
             if (r.because.isNotEmpty()) Text("Because you liked " + r.because.take(3).joinToString(", "), style = MaterialTheme.typography.bodySmall, color = cs.primary)
             // Read it: on your main reading site, searched for its title.
-            if (readOn != null) ToonButton(onClick = { onOpen(readOn.searchUrl(r.title)) }, modifier = Modifier.fillMaxWidth()) { Text("Read on ${readOn.name}") }
+            if (readOn != null) ToonButton(onClick = { onRead(readOn.searchUrl(r.title)) }, modifier = Modifier.fillMaxWidth()) { Text("Read on ${readOn.name}") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToonButton(onClick = onAdd, modifier = Modifier.weight(1f), kind = if (readOn != null) ButtonKind.OUTLINED else ButtonKind.PRIMARY) { Text("+ $plan") }
                 ToonButton(onClick = onHide, modifier = Modifier.weight(1f), kind = ButtonKind.OUTLINED) { Text("Not for me") }

@@ -79,7 +79,17 @@ class AppContainer(context: Context) {
     /** Text shared into the app from Notes/Docs, waiting for the Import screen. */
     private val _sharedText = MutableStateFlow<String?>(null)
     val sharedText: StateFlow<String?> = _sharedText.asStateFlow()
-    fun offerSharedText(text: String?) { if (!text.isNullOrBlank()) _sharedText.value = text }
+    fun offerSharedText(text: String?) {
+        if (text.isNullOrBlank()) return
+        // One page address (from a browser or the Webtoon app): it's a title's link, not a list to import.
+        val link = com.splishsplash.toonshelf.data.SharedLink.of(text)
+        if (link != null) _sharedLink.value = link else _sharedText.value = text
+    }
+
+    /** A page shared to ToonShelf: saved as a title's link (the one you last looked for, or one you pick). */
+    private val _sharedLink = MutableStateFlow<String?>(null)
+    val sharedLink: StateFlow<String?> = _sharedLink.asStateFlow()
+    fun linkHandled() { _sharedLink.value = null }
     fun consumeSharedText(): String? = _sharedText.value.also { _sharedText.value = null }
 
     /** Friends' shelves sent to this phone. */
@@ -310,6 +320,14 @@ class AppPrefs(context: Context) {
         prefs.edit().putString("readSites", com.splishsplash.toonshelf.data.ReadSite.encode(list)).apply()
         _readSites.value = list
     }
+
+    /** The title you last searched a reading site for, and when: a page shared soon after is its link. */
+    fun noteLookingFor(id: Long) { prefs.edit().putLong("lookingFor", id).putLong("lookingForAt", System.currentTimeMillis()).apply() }
+    fun lookingFor(now: Long = System.currentTimeMillis()): Long? {
+        val id = prefs.getLong("lookingFor", 0L).takeIf { it > 0 } ?: return null
+        return id.takeIf { now - prefs.getLong("lookingForAt", 0L) < com.splishsplash.toonshelf.data.SharedLink.FRESH_MS }
+    }
+    fun clearLookingFor() { prefs.edit().remove("lookingFor").remove("lookingForAt").apply() }
 
     /** Recommendations you said "Not for me" to ("anilist:123", "tmdb-tv:45"). */
     private val _recsHidden = MutableStateFlow(prefs.getStringSet("recsHidden", emptySet())!!.toSet())

@@ -175,6 +175,15 @@ class DetailViewModel(private val c: AppContainer, val id: Long) : ViewModel() {
     /** The sites you read on (Settings › Where you read). */
     val readSites = c.prefs.readSites
 
+    /** You're about to look for it on a reading site: a page you share back to ToonShelf soon after is its link. */
+    fun lookingFor() = c.prefs.noteLookingFor(id)
+
+    /** Reading it now: Plan to read becomes Reading (and gets its Started date). */
+    fun startReading() = viewModelScope.launch {
+        val now = c.repository.get(id) ?: return@launch
+        if (now.status == ReadStatus.PLAN_TO_READ) c.repository.setStatus(id, ReadStatus.READING)
+    }
+
     /** Changes one thing about the entry, right from its page. */
     fun edit(change: (Comic) -> Comic) = viewModelScope.launch { c.repository.get(id)?.let { c.repository.update(change(it)) } }
 
@@ -274,8 +283,16 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     // Comics without a reading link (none, or just its AniList / MangaUpdates info page): search your main reading site.
     val readingLink = comic.link?.takeIf { comic.kind != MediaKind.COMIC || com.splishsplash.toonshelf.data.ReadSite.isReadingLink(it, sites) }
     val searchSite = sites.firstOrNull().takeIf { comic.kind == MediaKind.COMIC && readingLink == null }
+    var askStart by remember { mutableStateOf<String?>(null) }
+    // Searching a site: remember it, so a page shared back from there becomes this title's link.
+    // On Plan to read, ask whether you're starting it (or just looking).
+    fun search(url: String) {
+        vm.lookingFor()
+        if (comic.status == ReadStatus.PLAN_TO_READ) askStart = url else browse(url)
+    }
     val open: () -> Unit = {
-        readingLink?.takeIf { it.isNotBlank() }?.let(::browse) ?: searchSite?.let { browse(it.searchUrl(comic.title)) }
+        val link = readingLink?.takeIf { it.isNotBlank() }
+        if (link != null) { vm.startReading(); browse(link) } else searchSite?.let { search(it.searchUrl(comic.title)) }
     }
 
     Column(
@@ -439,7 +456,7 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         // Search your other reading sites for it.
         if (comic.kind == MediaKind.COMIC && sites.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Find on", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-            sites.forEach { s -> ThemedPill(s.name, cs.secondaryContainer, cs.onSecondaryContainer) { browse(s.searchUrl(comic.title)) } }
+            sites.forEach { s -> ThemedPill(s.name, cs.secondaryContainer, cs.onSecondaryContainer) { search(s.searchUrl(comic.title)) } }
         }
         if (comic.kind == MediaKind.COMIC && sites.isEmpty() && readingLink == null) Text(
             "Add the sites you read on in Settings › Where you read, and Read now will search them for this title.",
@@ -467,6 +484,16 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
                 }, small = true) { Text("Make main title") }
             },
             dismissButton = { TextButton(onClick = { vm.edit { it.copy(altTitles = it.altTitles - alt) }; editingAlt = null }) { Text("Remove") } },
+        )
+    }
+
+    askStart?.let { url ->
+        AlertDialog(
+            onDismissRequest = { askStart = null },
+            title = { Text("Start reading ${comic.title}?") },
+            text = { Text("It moves from Plan to read to Reading, with today as Started.") },
+            confirmButton = { ToonButton(onClick = { vm.startReading(); askStart = null; browse(url) }, small = true) { Text("Yes, start") } },
+            dismissButton = { TextButton(onClick = { askStart = null; browse(url) }) { Text("Just looking") } },
         )
     }
 
@@ -564,7 +591,7 @@ private fun LinkDialog(initial: String?, onDismiss: () -> Unit, onSave: (String?
                 OutlinedTextField(text, { text = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Uri))
                 TextButton(onClick = { clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { text = it } }, contentPadding = PaddingValues(0.dp)) { Text("Paste") }
-                Text("Found it with Find on…? Copy the page's address in your browser, then Paste. Read now opens it from then on.",
+                Text("Found it with Find on…? Share the page to ToonShelf from your browser or reading app and it's saved here, or copy its address and Paste. Read now opens it from then on.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },

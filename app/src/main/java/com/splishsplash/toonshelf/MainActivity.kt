@@ -173,6 +173,21 @@ fun ToonShelfNav() {
     LaunchedEffect(shared) {
         if (shared != null && nav.currentDestination?.route != "import") nav.navigate("import")
     }
+    // A page shared from a browser / reading app: it becomes the link of the title you just looked for,
+    // or of one you pick.
+    val sharedLink by c.sharedLink.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    LaunchedEffect(sharedLink) {
+        val link = sharedLink ?: return@LaunchedEffect
+        val target = c.prefs.lookingFor()?.let { c.repository.get(it) }
+        if (target != null) {
+            c.repository.update(target.copy(link = link))
+            c.prefs.clearLookingFor()
+            c.linkHandled()
+            android.widget.Toast.makeText(ctx, "Saved as the link for ${target.title}", android.widget.Toast.LENGTH_SHORT).show()
+            nav.navigate("detail/${target.id}")
+        } else if (nav.currentDestination?.route != "link/pick") nav.navigate("link/pick")
+    }
     // A list pulled from MyAnimeList in Settings opens straight into the import preview.
     val pending by c.pendingImport.collectAsStateWithLifecycle()
     LaunchedEffect(pending) {
@@ -251,6 +266,12 @@ fun ToonShelfNav() {
             com.splishsplash.toonshelf.ui.recs.RecsScreen(
                 vm = containerViewModel("recs-${sec.name}") { com.splishsplash.toonshelf.ui.recs.RecsViewModel(it, sec) },
                 onBack = { nav.back() },
+            )
+        }
+        composable("link/pick") {
+            com.splishsplash.toonshelf.ui.detail.LinkPickScreen(
+                onBack = { c.linkHandled(); nav.back() },
+                onSaved = { id -> nav.back(); nav.navigate("detail/$id") },
             )
         }
         composable("card/preview") {
