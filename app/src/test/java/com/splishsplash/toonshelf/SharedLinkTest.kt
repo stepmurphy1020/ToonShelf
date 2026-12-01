@@ -51,4 +51,11 @@ class SharedLinkTest {
         assertEquals(com.splishsplash.toonshelf.data.ReadStatus.READING, d.status)
         assertEquals(link, d.link)
     }
+
+    @Test fun theNextChapterFromTheSavedPage() {
+        assertEquals("https://r.example/title/x/chapter-51", SharedLink.withChapter("https://r.example/title/x/chapter-45", 51.0))
+        assertEquals("https://r.example/read?id=9&chapter=51", SharedLink.withChapter("https://r.example/read?id=9&chapter=45", 51.0))
+        assertEquals("https://m.webtoons.com/en/a/x/ep-51/viewer?title_no=1&episode_no=51", SharedLink.withChapter("https://m.webtoons.com/en/a/x/ep-45/viewer?title_no=1&episode_no=45", 51.0))
+        assertNull(SharedLink.withChapter("https://r.example/title/x", 51.0))
+    }
 }

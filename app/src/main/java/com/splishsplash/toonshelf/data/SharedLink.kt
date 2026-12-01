@@ -32,6 +32,26 @@ object SharedLink {
     }
 
     /**
+     * [url] pointing at chapter [chapter] instead: the chapter number in its address swapped
+     * ("…/chapter-45" → "…/chapter-51"). Null when the address has no chapter number.
+     */
+    fun withChapter(url: String, chapter: Double): String? {
+        val n = formatNumber(chapter)
+        var out = url
+        var changed = false
+        // In the query ("?episode_no=45")…
+        IN_QUERY.find(out)?.let { m -> out = out.replaceRange(m.groups[1]!!.range, n); changed = true }
+        // …and in the path ("…/ep-45/"); Webtoon has both.
+        val start = out.indexOf("://").let { if (it < 0) 0 else out.indexOf('/', it + 3).coerceAtLeast(0) }
+        val end = out.indexOf('?').let { if (it < 0) out.length else it }
+        IN_PATH.findAll(out.substring(start, end)).lastOrNull()?.let { m ->
+            val r = m.groups[1]!!.range
+            out = out.replaceRange(start + r.first, start + r.last + 1, n); changed = true
+        }
+        return out.takeIf { changed }
+    }
+
+    /**
      * [comic] with [link] saved, and its progress moved up to the chapter the page is on (never
      * down). Plan to read becomes Reading. Returns the updated entry and the chapter it moved to.
      */

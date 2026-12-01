@@ -340,7 +340,12 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
         if (comic.status == ReadStatus.PLAN_TO_READ) askStart = site else onSite(site)
     }
     val open: () -> Unit = {
-        val link = readingLink?.takeIf { it.isNotBlank() }
+        // Your progress is ahead of the saved page (you updated it by hand): open the next chapter instead.
+        val saved = readingLink?.takeIf { it.isNotBlank() }
+        val savedCh = com.splishsplash.toonshelf.data.SharedLink.chapterIn(saved)
+        val mine = comic.chapter ?: 0.0
+        val link = if (saved != null && savedCh != null && mine > savedCh)
+            com.splishsplash.toonshelf.data.SharedLink.withChapter(saved, kotlin.math.floor(mine) + 1) ?: saved else saved
         if (link != null) { vm.startReading(); browse(link) } else searchSite?.let { search(it) }
     }
 
