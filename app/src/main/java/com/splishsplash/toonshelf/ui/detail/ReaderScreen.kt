@@ -1,5 +1,7 @@
 package com.splishsplash.toonshelf.ui.detail
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import android.annotation.SuppressLint
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -70,11 +72,24 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
     BackHandler { val w = web.value; if (w != null && w.canGoBack()) w.goBack() else onClose() }
     // Logins stay: cookies are written to the phone when the reader closes.
     DisposableEffect(Unit) { onDispose { android.webkit.CookieManager.getInstance().flush(); web.value?.destroy() } }
+    // The whole screen while reading: status and navigation bars hide (swipe from an edge to show them).
+    val activity = LocalContext.current as? android.app.Activity
+    DisposableEffect(activity) {
+        val win = activity?.window
+        val ctl = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        ctl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose { ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    var menu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
-    Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
+                    // Drawn by the graphics card: pop-up panels (chapters, log in) aren't clipped.
+                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     // Sized like Chrome on the phone (no "fit the whole page"), so the site's pop-ups (log in) aren't cut off.
@@ -111,6 +126,20 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
             },
             modifier = Modifier.fillMaxSize(),
         )
+        // ⋯: open this page in the browser instead (if the site misbehaves in here).
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 54.dp, bottom = 12.dp)) {
+            Box(
+                Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).clickable { menu = true },
+                contentAlignment = Alignment.Center,
+            ) { Text("⋯", color = Color.White, fontWeight = FontWeight.Bold) }
+            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Open in browser") }, onClick = {
+                    menu = false
+                    val page = web.value?.url ?: url
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(page)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                })
+            }
+        }
         // ✕: small, in the corner, out of the way.
         Box(
             // Bottom corner: clear of the site's own top bar (Log in, menu, search).
