@@ -88,6 +88,9 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
+                    // Fill the screen (not "as tall as the page"): otherwise the page's screen-height units (vh, dvh)
+                    // come out as 0 and the site's pop-ups (chapters, log in) collapse to a sliver.
+                    layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
                     // Drawn by the graphics card: pop-up panels (chapters, log in) aren't clipped.
                     setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     settings.javaScriptEnabled = true

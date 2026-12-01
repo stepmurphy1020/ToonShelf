@@ -19,10 +19,23 @@ import android.widget.Toast
  * opens at its home page instead and [title] is copied, ready to paste into its search.
  */
 fun openReadingLink(context: Context, link: String, siteHost: String? = null, title: String? = null): Boolean {
-    val uri = Uri.parse(if (link.contains("://")) link else "https://$link")
+    var uri = Uri.parse(if (link.contains("://")) link else "https://$link")
     val host = (siteHost ?: uri.host)?.removePrefix("www.")
     val app = host?.let { appFor(context, it) }
     if (app != null) {
+        // Webtoon's app only takes the mobile site's pages (m.webtoons.com).
+        if (app == WEBTOON && uri.host?.removePrefix("www.") == "webtoons.com") uri = uri.buildUpon().authority("m.webtoons.com").build()
+        // A page the app doesn't take (a search): open the app itself, with the title copied for its search.
+        if (!claims(context, app, uri)) {
+            val launch = context.packageManager.getLaunchIntentForPackage(app)
+            if (launch != null && runCatching { context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) {
+                if (!title.isNullOrBlank()) {
+                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText("title", title))
+                    Toast.makeText(context, "$title copied: paste it into the search", Toast.LENGTH_LONG).show()
+                }
+                return true
+            }
+        }
         val onSite = uri.host?.removePrefix("www.")?.let { it == host || it.endsWith(".$host") } == true
         val target = if (onSite) uri else Uri.parse("https://$host/")
         val opened = runCatching {
@@ -65,8 +78,22 @@ fun openFirefoxWebApp(context: Context, url: String): Boolean {
  * The app (not a browser) that opens [host]'s pages, if one is installed: a site added to the home
  * screen as an app, or the site's own app. Browsers open every site, so they're left out.
  */
+private const val WEBTOON = "com.naver.linewebtoon"
+/** Reading sites with their own apps, which don't claim every page of the site (Webtoon only takes m.webtoons.com). */
+private val KNOWN_APPS = mapOf("webtoons.com" to WEBTOON, "tapas.io" to "com.tapastic")
+
+/** Whether [app] opens [uri] itself. */
+private fun claims(context: Context, app: String, uri: Uri): Boolean {
+    val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app)
+    @Suppress("DEPRECATION")
+    return context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+}
+
 fun appFor(context: Context, host: String): String? {
     val pm = context.packageManager
+    // Webtoon, Tapas: their apps by name, when installed.
+    KNOWN_APPS.entries.firstOrNull { (h, _) -> host == h || host.endsWith(".$h") }?.value
+        ?.takeIf { runCatching { pm.getPackageInfo(it, 0) }.isSuccess }?.let { return it }
     @Suppress("DEPRECATION")
     fun handlers(url: String): Set<String> {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)

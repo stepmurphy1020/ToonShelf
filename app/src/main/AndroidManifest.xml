@@ -14,6 +14,9 @@
         <package android:name="org.mozilla.firefox" />
         <package android:name="org.mozilla.firefox_beta" />
         <package android:name="org.mozilla.fenix" />
+        <!-- Webtoon and Tapas: their apps open their own comics. -->
+        <package android:name="com.naver.linewebtoon" />
+        <package android:name="com.tapastic" />
         <!-- Which app opens a reading site's pages (a site installed to the home screen, Webtoon…), so Read now can open it there. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
