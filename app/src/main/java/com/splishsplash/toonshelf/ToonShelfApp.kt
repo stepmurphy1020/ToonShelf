@@ -322,6 +322,11 @@ class AppPrefs(context: Context) {
     /** Lookup order (MangaDex, AniList, MangaUpdates, Kitsu, MyAnimeList, TMDB, TVmaze) minus the ones switched off or missing a key. */
     fun activeSources(): List<MetaSource> = MetaSource.entries.filter { s -> s !in _disabledSources.value && hasKey(s) }
 
+    /** Comics open inside ToonShelf (full screen, no address bar), not in the browser. */
+    private val _readInApp = MutableStateFlow(prefs.getBoolean("readInApp", true))
+    val readInApp: StateFlow<Boolean> = _readInApp.asStateFlow()
+    fun setReadInApp(on: Boolean) { prefs.edit().putBoolean("readInApp", on).apply(); _readInApp.value = on }
+
     /** The sites you read on, main one first: Read now searches them for a comic with no link. */
     private val _readSites = MutableStateFlow(com.splishsplash.toonshelf.data.ReadSite.decode(prefs.getString("readSites", null)))
     val readSites: StateFlow<List<com.splishsplash.toonshelf.data.ReadSite>> = _readSites.asStateFlow()

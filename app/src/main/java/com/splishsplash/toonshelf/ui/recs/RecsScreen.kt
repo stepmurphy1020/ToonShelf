@@ -315,10 +315,13 @@ class RecsViewModel(private val c: AppContainer, val section: Section, startQuer
     }
 
     /** Adds it to your shelf: Plan to read / watch, or Reading when you're starting it now ([reading]). */
-    fun add(r: Rec, reading: Boolean = false, done: (String) -> Unit) = viewModelScope.launch {
+    val readInApp = c.prefs.readInApp
+
+    fun add(r: Rec, reading: Boolean = false, added: (Long) -> Unit = {}, done: (String) -> Unit) = viewModelScope.launch {
         val id = c.repository.add(r.toComic().let { if (reading) it.copy(status = com.splishsplash.toonshelf.data.ReadStatus.READING, startedAt = System.currentTimeMillis()) else it })
         // Reading it now on your site: a page you share back soon after becomes its link.
         if (reading) c.prefs.noteLookingFor(id)
+        added(id)
         _state.value = _state.value.copy(results = _state.value.results.filter { it.key != r.key })
         done(r.title)
     }
@@ -338,7 +341,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section, startQuer
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishsplash.toonshelf.data.MediaKind) -> Unit = {}, onOpenEntry: (Long) -> Unit = {}) {
+fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishsplash.toonshelf.data.MediaKind) -> Unit = {}, onOpenEntry: (Long) -> Unit = {}, onReadIn: (Long, String) -> Unit = { _, _ -> }) {
     val title = if (vm.filters.collectAsStateWithLifecycle().value.query.isNotBlank()) "Find new" else "Recommendations"
     val f by vm.filters.collectAsStateWithLifecycle()
     val st by vm.state.collectAsStateWithLifecycle()
@@ -437,9 +440,14 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishspl
             onAdd = { added(r); details = null },
             onRead = { site ->
                 // Reading it now: it goes on your shelf as Reading, then the site opens (in its app when it has one).
-                vm.add(r, reading = true) { t -> Toast.makeText(context, "$t added to Reading", Toast.LENGTH_SHORT).show() }
                 details = null
-                com.splishsplash.toonshelf.ui.components.openReadingLink(context, site.searchUrl(r.title), com.splishsplash.toonshelf.data.ReadSite.host(site.address), r.title)
+                val host = com.splishsplash.toonshelf.data.ReadSite.host(site.address)
+                // Inside ToonShelf's reader (no address bar) unless the site has its own app (Webtoon, Tapas…).
+                val inReader = vm.readInApp.value && com.splishsplash.toonshelf.ui.components.appFor(context, host) == null
+                vm.add(r, reading = true, added = { id -> if (inReader) onReadIn(id, site.searchUrl(r.title)) }) { t ->
+                    Toast.makeText(context, "$t added to Reading", Toast.LENGTH_SHORT).show()
+                }
+                if (!inReader) com.splishsplash.toonshelf.ui.components.openReadingLink(context, site.searchUrl(r.title), host, r.title)
             },
             onHide = { vm.hide(r); details = null },
             onDone = { vm.alreadyDone(r); details = null; onAddDraft(r.kind.mediaKind) },

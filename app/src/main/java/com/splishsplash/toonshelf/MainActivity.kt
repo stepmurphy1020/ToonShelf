@@ -275,6 +275,15 @@ fun ToonShelfNav() {
                 onBack = { nav.back() },
                 onAddDraft = { kind -> nav.navigate("edit?id=0&kind=${kind.name}") },
                 onOpenEntry = { id -> nav.navigate("detail/$id") },
+                onReadIn = { cid, url -> nav.navigate("reader/$cid?url=" + android.net.Uri.encode(url)) },
+            )
+        }
+        composable(
+            "reader/{id}?url={url}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType }, navArgument("url") { type = NavType.StringType; defaultValue = "" }),
+        ) { entry ->
+            com.splishsplash.toonshelf.ui.detail.ReaderScreen(
+                comicId = entry.arguments?.getLong("id") ?: 0L, url = entry.arguments?.getString("url").orEmpty(), onClose = { nav.back() },
             )
         }
         composable("link/pick") {
@@ -457,6 +466,7 @@ fun ToonShelfNav() {
                 onBack = { nav.back() },
                 onEdit = { nav.navigate("edit?id=$it") },
                 onFindOnline = { nav.navigate("edit?id=$it&find=true") },
+                onReadIn = { cid, url -> nav.navigate("reader/$cid?url=" + android.net.Uri.encode(url)) },
                 onOpen = { other -> nav.swap("detail/$other") },
             )
         }

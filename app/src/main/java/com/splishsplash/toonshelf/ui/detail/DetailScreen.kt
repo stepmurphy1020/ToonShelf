@@ -172,6 +172,8 @@ class DetailViewModel(private val c: AppContainer, val id: Long) : ViewModel() {
     fun setStatus(s: ReadStatus) = viewModelScope.launch { c.repository.setStatus(id, s); _finish.value = null }
     fun dismissFinish() { _finish.value = null }
 
+    val readInApp = c.prefs.readInApp
+
     /** The sites you read on (Settings › Where you read). */
     val readSites = c.prefs.readSites
 
@@ -206,7 +208,7 @@ sealed interface DetailState {
 }
 
 @Composable
-fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit, onOpen: (Long) -> Unit = {}, onFindOnline: (Long) -> Unit = onEdit) {
+fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit, onOpen: (Long) -> Unit = {}, onFindOnline: (Long) -> Unit = onEdit, onReadIn: (Long, String) -> Unit = { _, _ -> }) {
     val state by vm.comic.collectAsStateWithLifecycle()
     val finish by vm.finish.collectAsStateWithLifecycle()
     val place by vm.place.collectAsStateWithLifecycle()
@@ -229,7 +231,7 @@ fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit, onEdit: (Long) -> Unit
         },
     ) { pad ->
         val comic = (state as? DetailState.Loaded)?.comic ?: return@Scaffold
-        DetailBody(comic, place, seasons, vm, onOpen, { onFindOnline(vm.id) }, Modifier.padding(top = pad.calculateTopPadding()))
+        DetailBody(comic, place, seasons, vm, onOpen, { onFindOnline(vm.id) }, onReadIn, Modifier.padding(top = pad.calculateTopPadding()))
     }
 
     if (confirmDelete) {
@@ -257,7 +259,7 @@ data class ShelfPlace(val number: Int, val completed: Int, val total: Int)
  * draws the pieces in its own style (see Themed.kt).
  */
 @Composable
-private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comic, Int>>, vm: DetailViewModel, onOpen: (Long) -> Unit, onFindOnline: () -> Unit, modifier: Modifier) {
+private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comic, Int>>, vm: DetailViewModel, onOpen: (Long) -> Unit, onFindOnline: () -> Unit, onReadIn: (Long, String) -> Unit, modifier: Modifier) {
     val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.setCoverFrom(uri)
     }
@@ -276,7 +278,13 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     val max = (comic.totalChapters?.toDouble() ?: latest ?: comic.chapter)?.takeIf { it > 0 } ?: 1.0
     val sites by vm.readSites.collectAsStateWithLifecycle()
     // In the site's own app when there is one (installed to the home screen, Webtoon…), else the browser.
+    val inApp by vm.readInApp.collectAsStateWithLifecycle()
     fun browse(link: String) {
+        // Comics: inside ToonShelf, full screen (Settings › Where you read).
+        // Sites with their own app installed (Webtoon, Tapas…) open in that app instead.
+        if (inApp && comic.kind == MediaKind.COMIC && com.splishsplash.toonshelf.ui.components.appFor(context, com.splishsplash.toonshelf.data.ReadSite.host(link)) == null) {
+            onReadIn(comic.id, if (link.contains("://")) link else "https://$link"); return
+        }
         if (!com.splishsplash.toonshelf.ui.components.openReadingLink(context, link)) Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show()
     }
     // Comics without a reading link (none, or just its AniList / MangaUpdates info page): search your main reading site.
@@ -285,6 +293,9 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     var askStart by remember { mutableStateOf<com.splishsplash.toonshelf.data.ReadSite?>(null) }
     // A reading site, searched for this title: in the site's own app when it has one.
     fun onSite(site: com.splishsplash.toonshelf.data.ReadSite) {
+        if (inApp && comic.kind == MediaKind.COMIC && com.splishsplash.toonshelf.ui.components.appFor(context, com.splishsplash.toonshelf.data.ReadSite.host(site.address)) == null) {
+            onReadIn(comic.id, site.searchUrl(comic.title)); return
+        }
         if (!com.splishsplash.toonshelf.ui.components.openReadingLink(context, site.searchUrl(comic.title), com.splishsplash.toonshelf.data.ReadSite.host(site.address), comic.title))
             Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show()
     }

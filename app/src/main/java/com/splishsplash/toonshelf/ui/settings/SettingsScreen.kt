@@ -777,6 +777,15 @@ private fun ReadSitesCard(prefs: com.splishsplash.toonshelf.AppPrefs) {
                 missing.forEach { p -> ToonChip(selected = false, onClick = { prefs.setReadSites(sites + p) }, label = "+ ${p.name}") }
             }
             ToonButton(onClick = { adding = true }, small = true, kind = ButtonKind.OUTLINED) { Text("Add a site") }
+            val inApp by prefs.readInApp.collectAsStateWithLifecycle()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Read inside ToonShelf", style = MaterialTheme.typography.bodyLarge)
+                    Tip("Full screen, no address bar. The page you're on is saved as the link, and chapter pages update your progress.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = inApp, onCheckedChange = prefs::setReadInApp)
+            }
         }
     }
     if (adding) {
