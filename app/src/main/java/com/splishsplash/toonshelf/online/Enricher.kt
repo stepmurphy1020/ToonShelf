@@ -85,11 +85,13 @@ class Enricher(
         while (scope.isActive) {
             val id = synchronized(queue) { queue.removeFirstOrNull() } ?: break
             val comic = repo.get(id)
-            if (comic == null || (!comic.needsLookup() && !comic.needsGenres())) {
+            if (comic == null || (!comic.needsLookup() && !comic.needsGenres() && !needsCount(comic))) {
                 _progress.update { it.copy(done = it.done + 1) }
                 continue
             }
-            val outcome = lookUp(comic)
+            val outcome = if (comic.needsLookup() || comic.needsGenres()) lookUp(comic) else Outcome.MATCHED
+            // Then its chapter count, when it has none (most ongoing manhwa).
+            if (outcome != Outcome.OFFLINE) runCatching { chapterCount(id) }
             if (outcome == Outcome.OFFLINE) {
                 synchronized(queue) { queue.clear() }
                 _progress.update { it.copy(running = false, message = "Stopped — no connection") }
@@ -101,6 +103,35 @@ class Enricher(
     }
 
     private enum class Outcome { MATCHED, UNMATCHED, OFFLINE }
+
+    /** A comic with no chapter count at all: no total, and no latest chapter from the daily check. */
+    fun needsCount(c: Comic): Boolean = c.kind == MediaKind.COMIC && c.totalChapters == null && (c.latestRelease ?: 0.0) <= 0.0
+
+    /**
+     * Fills a comic's chapter count from MangaUpdates (it tracks the latest chapter of nearly every
+     * series): the total when the series has finished, else the latest chapter out. Unlinked comics
+     * are found by title, exact matches only, so nothing gets someone else's count.
+     */
+    private suspend fun chapterCount(id: Long) {
+        val c = repo.get(id) ?: return
+        if (!needsCount(c)) return
+        val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val muId = c.mangaUpdatesId ?: run {
+                val body = org.json.JSONObject().put("search", c.title).put("perpage", 10).toString()
+                val json = Http.request(com.splishsplash.toonshelf.data.MetaSource.MANGAUPDATES, "https://api.mangaupdates.com/v1/series/search", "POST", body)
+                json?.let { ChapterCounts.pickSeries(it, listOf(c.title) + c.altTitles) }
+            } ?: return@withContext null
+            kotlinx.coroutines.delay(600)
+            val series = Http.request(com.splishsplash.toonshelf.data.MetaSource.MANGAUPDATES, "https://api.mangaupdates.com/v1/series/$muId") ?: return@withContext null
+            Triple(muId, ChapterCounts.latest(series), ChapterCounts.finished(series))
+        } ?: return
+        val (muId, latest, finished) = found
+        val now = repo.get(id) ?: return
+        var next = now.copy(mangaUpdatesId = now.mangaUpdatesId ?: muId)
+        if (latest != null && latest > 0) next = if (finished) next.copy(totalChapters = latest.toInt()) else next.copy(latestRelease = latest)
+        if (next != now) repo.update(next, touch = false)
+        kotlinx.coroutines.delay(600)
+    }
 
     private suspend fun lookUp(comic: Comic): Outcome {
         if (comic.isLinkedOnline()) return genresOnly(comic)

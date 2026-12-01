@@ -138,7 +138,7 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Entries on this tab still missing info (no cover or most details), for "Fill missing info online". */
     suspend fun idsNeedingLookup(section: Section = _filter.value.section): List<Long> =
-        c.repository.getAll().filter { it.kind.section == section && (it.needsLookup() || it.needsGenres()) }.map { it.id }
+        c.repository.getAll().filter { it.kind.section == section && (it.needsLookup() || it.needsGenres() || c.enricher.needsCount(it)) }.map { it.id }
 
     fun estimateMinutes(count: Int): String = c.enricher.estimateMinutes(count).let { r ->
         if (r.first == r.last) "${r.first}" else "${r.first}–${r.last}"
