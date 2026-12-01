@@ -14,8 +14,8 @@ android {
         applicationId = "com.splishsplash.toonshelf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 67
-        versionName = "1.31.2"
+        versionCode = 68
+        versionName = "1.31.3"
     }
 
     // Official releases are signed with a private key that never goes in the repo. Its details live

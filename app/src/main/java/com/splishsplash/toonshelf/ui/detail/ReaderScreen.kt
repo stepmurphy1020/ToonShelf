@@ -77,7 +77,9 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.loadWithOverviewMode = true
+                    // Sized like Chrome on the phone (no "fit the whole page"), so the site's pop-ups (log in) aren't cut off.
+                    settings.loadWithOverviewMode = false
+                    settings.textZoom = 100
                     settings.useWideViewPort = true
                     // Log in to the site once and stay logged in (its own and its login provider's cookies).
                     android.webkit.CookieManager.getInstance().setAcceptCookie(true)
@@ -111,7 +113,8 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
         )
         // ✕: small, in the corner, out of the way.
         Box(
-            Modifier.align(Alignment.TopEnd).padding(8.dp).size(34.dp).clip(CircleShape)
+            // Bottom corner: clear of the site's own top bar (Log in, menu, search).
+            Modifier.align(Alignment.BottomEnd).padding(12.dp).size(34.dp).clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.55f)).clickable(onClick = onClose),
             contentAlignment = Alignment.Center,
         ) { Text("✕", color = Color.White, fontWeight = FontWeight.Bold) }
