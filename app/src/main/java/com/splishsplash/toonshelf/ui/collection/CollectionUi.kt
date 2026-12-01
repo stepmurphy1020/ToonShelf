@@ -309,7 +309,12 @@ class CollectionViewModel(private val c: AppContainer, val ownerId: String?) : V
     }
     fun putInFolder(r: com.splishsplash.toonshelf.collection.CardResult, finish: com.splishsplash.toonshelf.data.CardFinish, id: Long?, newName: String?, wanted: Boolean, done: (String) -> Unit) = viewModelScope.launch {
         val (bid, name) = binderFor(id, newName) ?: return@launch
-        c.cards.add(r.toCard(finish).copy(binderId = bid, wishlist = wanted)); done(name)
+        // Already yours (this finish first): that copy moves into the binder, instead of a second one being added.
+        val yours = c.cards.getAll().filter { it.game == r.game && it.sourceId == r.sourceId }
+        val existing = yours.firstOrNull { !it.wishlist && it.finish == finish } ?: yours.firstOrNull { !it.wishlist } ?: yours.firstOrNull { wanted && it.wishlist }
+        if (existing != null) c.cards.update(existing.copy(binderId = bid, slot = null))
+        else c.cards.add(r.toCard(finish).copy(binderId = bid, wishlist = wanted))
+        done(name)
     }
     fun moveToFolder(card: Card, id: Long?, newName: String?, done: (String) -> Unit) = viewModelScope.launch {
         val (bid, name) = binderFor(id, newName) ?: return@launch

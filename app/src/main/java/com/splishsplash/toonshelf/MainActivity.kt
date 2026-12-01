@@ -274,6 +274,7 @@ fun ToonShelfNav() {
                 },
                 onBack = { nav.back() },
                 onAddDraft = { kind -> nav.navigate("edit?id=0&kind=${kind.name}") },
+                onOpenEntry = { id -> nav.navigate("detail/$id") },
             )
         }
         composable("link/pick") {

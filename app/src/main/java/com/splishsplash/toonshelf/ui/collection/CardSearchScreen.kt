@@ -1,5 +1,7 @@
 package com.splishsplash.toonshelf.ui.collection
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import kotlinx.coroutines.async
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -128,7 +130,11 @@ class CardSearchViewModel(private val c: AppContainer) : ViewModel() {
     /** A database card into a binder (new or existing), owned or wanted. */
     fun putInFolder(r: CardResult, id: Long?, newName: String?, wanted: Boolean, done: (String) -> Unit) = viewModelScope.launch {
         val (bid, name) = binderFor(id, newName) ?: return@launch
-        c.cards.add(r.toCard(r.finishes.first()).copy(binderId = bid, wishlist = wanted))
+        // Already yours: that copy moves into the binder, instead of a second one being added.
+        val yours = c.cards.getAll().filter { it.game == r.game && it.sourceId == r.sourceId }
+        val existing = yours.firstOrNull { !it.wishlist } ?: yours.firstOrNull { wanted && it.wishlist }
+        if (existing != null) c.cards.update(existing.copy(binderId = bid, slot = null))
+        else c.cards.add(r.toCard(r.finishes.first()).copy(binderId = bid, wishlist = wanted))
         done(name)
     }
 
@@ -145,7 +151,7 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
     val cards by vm.cards.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var online1 by rememberSaveable { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
     var game by rememberSaveable { mutableStateOf(vm.games.firstOrNull()?.name ?: CardGame.POKEMON.name) }
     // Every game at once unless you pick one.
@@ -154,106 +160,97 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
     val focus = remember { FocusRequester() }
     val binders by vm.binders.collectAsStateWithLifecycle()
     var folderFor by remember { mutableStateOf<CardResult?>(null) }
-    var moving by remember { mutableStateOf<Card?>(null) }
-    val sel = rememberSelection()
-    val ownNames = remember(cards) { com.splishsplash.toonshelf.collection.CardNames.ownNames(cards, null).toList() }
-    val gameNames = rememberKnownNames(CardGame.fromName(game))
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val g = CardGame.fromName(game)
     val target: CardGame? = if (allGames) null else g
     val pokemonIn = target == CardGame.POKEMON || (allGames && CardGame.POKEMON in vm.games)
 
+    // One search: the card databases (once you stop typing) and your own cards, together.
+    LaunchedEffect(query, allGames, game, japanese) {
+        if (query.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(700)
+        vm.search(target, query, japanese)
+    }
     val q0 = query.trim().lowercase()
-    val found = if (online1 || q0.isEmpty()) emptyList() else sortCards(
+    val yours = if (q0.isEmpty()) emptyList() else sortCards(
         cards.filter { c ->
-            val fields = listOf(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year, c.rarity)
-            fields.any { it?.lowercase()?.contains(q0) == true } || com.splishsplash.toonshelf.collection.CardWords.matches(com.splishsplash.toonshelf.collection.CardWords.words(q0), fields)
+            (target == null || c.game == target) && run {
+                val fields = listOf(c.name, c.setName, c.setCode, c.number, c.subject, c.team, c.year, c.rarity)
+                fields.any { it?.lowercase()?.contains(q0) == true } || com.splishsplash.toonshelf.collection.CardWords.matches(com.splishsplash.toonshelf.collection.CardWords.words(q0), fields)
+            }
         },
         CardSort.NAME,
     )
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background, topBar = { BackBar("Search cards", onBack) },
-        bottomBar = { if (!online1) BulkBar(sel, cards, found, Modifier.navigationBarsPadding()) },
-    ) { pad ->
+    // Your cards the databases didn't bring back (sports, hand-entered, other printings): shown too.
+    val shownIds = online.results.map { it.sourceId }.toSet()
+    val onlyYours = if (online.query.trim().lowercase() == q0) yours.filter { it.sourceId == null || it.sourceId !in shownIds } else yours
+
+    Scaffold(containerColor = cs.background, topBar = { BackBar("Search cards", onBack) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToonChip(selected = !online1, onClick = { online1 = false }, label = "My collection")
-                ToonChip(selected = online1, onClick = { online1 = true }, label = "Find cards")
-            }
-            if (online1 && (vm.games.size > 1 || g == CardGame.POKEMON)) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (vm.games.size > 1) item {
-                    ToonChip(selected = allGames, onClick = { allGames = true; if (query.isNotBlank()) vm.search(null, query, japanese) }, label = "All games")
-                }
-                if (vm.games.size > 1) items(vm.games) { x -> ToonChip(selected = !allGames && g == x, onClick = { allGames = false; game = x.name; if (query.isNotBlank()) vm.search(x, query, japanese) }, label = x.label) }
+            if (vm.games.size > 1 || g == CardGame.POKEMON) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (vm.games.size > 1) item { ToonChip(selected = allGames, onClick = { allGames = true }, label = "All games") }
+                if (vm.games.size > 1) items(vm.games) { x -> ToonChip(selected = !allGames && g == x, onClick = { allGames = false; game = x.name }, label = x.label) }
                 // Japanese Pokémon cards: search by the English name; shown with TCGplayer's English names and prices.
-                if (pokemonIn) item {
-                    ToonChip(selected = japanese, onClick = { japanese = !japanese; if (query.isNotBlank()) vm.search(target, query, japanese) }, label = "Japanese Pokémon")
-                }
+                if (pokemonIn) item { ToonChip(selected = japanese, onClick = { japanese = !japanese }, label = "Japanese Pokémon") }
             }
             OutlinedTextField(
                 query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, shape = CircleShape,
-                placeholder = { Text(if (online1 && japanese && target == CardGame.POKEMON) "English name, e.g. alolan muk" else if (online1 && allGames) "Card name or number, any game" else if (online1) "${g.label} card name or number" else "Name, set, number, player…") },
+                placeholder = { Text(if (japanese && target == CardGame.POKEMON) "English name, e.g. alolan muk" else if (allGames) "Card name or number, any game" else "${g.label} card name or number") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                // Searching your collection: Find new looks the same words up in the card databases.
-                trailingIcon = {
-                    if (!online1 && query.isNotBlank()) androidx.compose.material3.TextButton(onClick = { online1 = true; vm.search(target, query, japanese) }) { Text("Find new") }
-                },
+                trailingIcon = { if (query.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { query = "" }) { Text("Clear") } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { if (online1) vm.search(target, query, japanese) }),
+                keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) vm.search(target, query, japanese) }),
             )
-            // Autocomplete: your own cards' names, or every card name for the game you're searching.
-            if (!online1 || query != online.query) NameSuggestions(
-                if (online1 && !allGames) g else null, query, if (online1 && !allGames) gameNames else ownNames,
-                onPick = { n -> query = n; if (online1) vm.search(target, n, japanese) },
+            if (query != online.query) NameSuggestions(
+                if (!allGames) g else null, query, if (!allGames) rememberKnownNames(g) else remember(cards) { com.splishsplash.toonshelf.collection.CardNames.ownNames(cards, null).toList() },
+                onPick = { n -> query = n; vm.search(target, n, japanese) },
             )
-            if (!online1) {
-                if (q0.isEmpty()) Text("Type to search everything you own and want.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else if (found.isEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Nothing in your collection matches \"$query\".", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ToonButton(onClick = { online1 = true; vm.search(target, query, japanese) }, kind = ButtonKind.OUTLINED, small = true) { Text("Find \"$query\" in the card databases") }
+            if (online.loading) Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            if (online.query.isNotBlank() && online.query.trim().lowercase() == q0) online.error?.let { if (onlyYours.isEmpty()) Text(it, color = cs.onSurfaceVariant) }
+            LazyVerticalGrid(
+                GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (q0.isEmpty()) item(span = { GridItemSpan(3) }) {
+                    Text(
+                        if (allGames) "Search your cards and every card game you collect at once. Cards you have say In collection." else "Search your ${g.label} cards and the ${g.label} database.",
+                        color = cs.onSurfaceVariant,
+                    )
                 }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(found, key = { it.id }) { c ->
-                        CardRow(c, onClick = { onOpenCard(c.id) }, sel = sel) {
-                            if (!c.wishlist && !sel.active) androidx.compose.material3.IconButton(onClick = { moving = c }) {
-                                Icon(com.splishsplash.toonshelf.ui.components.ShelfIcons.Binder, "Put in a binder")
-                            }
+                // Your own cards the databases didn't return.
+                items(onlyYours, key = { "own|" + it.id }) { c ->
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        CardImage(c, Modifier.fillMaxWidth().clickable { onOpenCard(c.id) })
+                        Text(c.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOfNotNull(c.game.label.takeIf { allGames }, c.setCode ?: c.setName, c.number?.let { "#$it" }).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        CollectionTag(owned = if (c.wishlist) 0 else c.quantity, wanted = c.wishlist)
+                    }
+                }
+                // The databases' cards, tagged when you have them.
+                items(online.results, key = { it.game.name + "|" + it.sourceId }) { r ->
+                    val mine = cards.filter { it.sourceId == r.sourceId }
+                    val owned = mine.filter { !it.wishlist }.sumOf { it.quantity }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth().clickable { mine.firstOrNull { !it.wishlist }?.let { onOpenCard(it.id) } ?: onPreviewCard(r) })
+                        Text(r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOfNotNull(r.game.label.takeIf { allGames }, r.setCode ?: r.setName, r.number?.let { "#$it" }, r.priceFor(r.finishes.first())?.let(::formatMoney)).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = cs.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        CollectionTag(owned = owned, wanted = owned == 0 && mine.any { it.wishlist })
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ToonButton(onClick = { vm.add(r); onAddPicked() }, small = true, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text(if (owned > 0) "+1" else "Add") }
+                            if (owned == 0 && mine.none { it.wishlist }) ToonButton(
+                                onClick = { vm.want(r) { Toast.makeText(context, "${r.name} is on your wishlist", Toast.LENGTH_SHORT).show() } },
+                                kind = ButtonKind.OUTLINED, small = true, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp),
+                            ) { Text("Want") }
                         }
-                    }
-                }
-            } else {
-                if (online.loading) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                online.error?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                LazyVerticalGrid(
-                    GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (online.results.isEmpty() && !online.loading && online.error == null) item(span = { GridItemSpan(3) }) {
-                        Text(if (allGames) "Search every card game you collect at once, then Add a card or put it on your wishlist." else "Search the ${g.label} database, then Add a card or put it on your wishlist.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    items(online.results, key = { it.game.name + "|" + it.sourceId }) { r ->
-                        val mine = cards.filter { it.sourceId == r.sourceId }
-                        val owned = mine.filter { !it.wishlist }.sumOf { it.quantity }
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            CardImage(r.name, r.game, r.imageUrl, Modifier.fillMaxWidth().clickable { mine.firstOrNull { !it.wishlist }?.let { onOpenCard(it.id) } ?: onPreviewCard(r) })
-                            Text(r.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                listOfNotNull(r.game.label.takeIf { allGames }, r.setCode ?: r.setName, r.number?.let { "#$it" }, r.priceFor(r.finishes.first())?.let(::formatMoney)).joinToString(" · "),
-                                style = MaterialTheme.typography.labelSmall.merge(TabularNums), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            if (owned > 0) Text("Owned ×$owned", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                            else if (mine.any { it.wishlist }) Text("On wishlist", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                ToonButton(onClick = { vm.add(r); onAddPicked() }, small = true, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Add") }
-                                ToonButton(
-                                    onClick = { vm.want(r) { Toast.makeText(context, "${r.name} is on your wishlist", Toast.LENGTH_SHORT).show() } },
-                                    kind = ButtonKind.OUTLINED, small = true, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp),
-                                ) { Text("Want") }
-                            }
-                            androidx.compose.material3.TextButton(onClick = { folderFor = r }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
-                                Text("+ Folder", style = MaterialTheme.typography.labelMedium)
-                            }
+                        androidx.compose.material3.TextButton(onClick = { folderFor = r }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+                            Text("+ Folder", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -266,10 +263,19 @@ fun CardSearchScreen(vm: CardSearchViewModel, onBack: () -> Unit, onOpenCard: (L
             vm.putInFolder(r, id, name, wanted) { b -> Toast.makeText(context, "${r.name} is in $b" + if (wanted) " (wanted)" else "", Toast.LENGTH_SHORT).show() }
         }
     }
-    moving?.let { card ->
-        FolderPickerDialog("Move ${card.name} to a binder", binders, askHave = false, onDismiss = { moving = null }) { id, name, _ ->
-            moving = null
-            vm.moveToFolder(card, id, name) { b -> Toast.makeText(context, "${card.name} moved to $b", Toast.LENGTH_SHORT).show() }
-        }
+}
+
+/** "In collection ×2", "Wanted", or "Not in collection". */
+@Composable
+private fun CollectionTag(owned: Int, wanted: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val (text, bg, fg) = when {
+        owned > 0 -> Triple("In collection" + if (owned > 1) " ×$owned" else "", cs.tertiaryContainer, cs.onTertiaryContainer)
+        wanted -> Triple("Wanted", cs.secondaryContainer, cs.onSecondaryContainer)
+        else -> Triple("Not in collection", cs.surfaceVariant, cs.onSurfaceVariant)
     }
+    Text(
+        text, Modifier.background(bg, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1,
+    )
 }

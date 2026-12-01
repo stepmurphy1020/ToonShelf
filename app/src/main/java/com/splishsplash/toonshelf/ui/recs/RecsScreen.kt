@@ -1,5 +1,6 @@
 package com.splishsplash.toonshelf.ui.recs
 
+import com.splishsplash.toonshelf.data.labelFor
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
@@ -125,7 +126,18 @@ class RecsViewModel(private val c: AppContainer, val section: Section, startQuer
     private fun hidden(): Set<String> = c.prefs.recsHidden.value
 
     private fun keep(r: Rec, f: Filters): Boolean =
-        r.key !in hidden() && shelf?.has(r) != true && Recommendations.matches(r, f.let { if (r.kind == Kind.MOVIE) it.copy(statuses = emptySet()) else it })
+        r.key !in hidden() && (f.query.isNotBlank() || shelf?.has(r) != true) &&
+            Recommendations.matches(r, f.let { if (r.kind == Kind.MOVIE) it.copy(statuses = emptySet()) else it })
+
+    /** The entry on your shelf this result is, if any (searching by name shows those too, with their status). */
+    fun onShelf(r: Rec): Comic? {
+        if (shelf?.has(r) != true) return null
+        val titles = (listOf(r.title) + r.altTitles).map(com.splishsplash.toonshelf.data.TitleKeys::normalize).filter { it.isNotEmpty() }.toSet()
+        return mine.firstOrNull { c ->
+            (r.anilistId != null && c.anilistId == r.anilistId) || (r.malId != null && c.malId == r.malId) || (r.tmdbId != null && c.tmdbId == r.tmdbId) ||
+                (listOf(c.title) + c.altTitles).any { com.splishsplash.toonshelf.data.TitleKeys.normalize(it) in titles }
+        }
+    }
 
     private var loadJob: kotlinx.coroutines.Job? = null
 
@@ -239,7 +251,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section, startQuer
             repeat(tries) { t ->
                 if (!next || (t > 0 && kept >= 4)) return@repeat
                 if (t > 0) { page++; kotlinx.coroutines.delay(1500) }
-                val q = Recommendations.discoverQuery(type, f, genres, shelf?.anilist?.toList().orEmpty(), page)
+                val q = Recommendations.discoverQuery(type, f, genres, if (f.query.isNotBlank()) emptyList() else shelf?.anilist?.toList().orEmpty(), page)
                 val (found, hasNext) = Recommendations.parseDiscover(ask(q))
                 val ok = found.filter { keep(it, f) }
                 parts += ok; kept += ok.size; next = hasNext
@@ -326,7 +338,7 @@ class RecsViewModel(private val c: AppContainer, val section: Section, startQuer
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishsplash.toonshelf.data.MediaKind) -> Unit = {}) {
+fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishsplash.toonshelf.data.MediaKind) -> Unit = {}, onOpenEntry: (Long) -> Unit = {}) {
     val title = if (vm.filters.collectAsStateWithLifecycle().value.query.isNotBlank()) "Find new" else "Recommendations"
     val f by vm.filters.collectAsStateWithLifecycle()
     val st by vm.state.collectAsStateWithLifecycle()
@@ -402,10 +414,11 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishspl
             st.error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }) { Text(e, color = cs.onSurfaceVariant) } }
             items(st.results, key = { it.key }) { r ->
                 if (asList) Column {
-                    RecRow(r, plan, onOpen = { details = r }, onAdd = { added(r) }, onHide = { vm.hide(r) })
+                    val have = vm.onShelf(r)
+                    RecRow(r, plan, have, onOpen = { if (have != null) onOpenEntry(have.id) else details = r }, onAdd = { added(r) }, onHide = { vm.hide(r) })
                     androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 10.dp), color = cs.outlineVariant)
                 }
-                else RecPoster(r, onOpen = { details = r }, onAdd = { added(r) }, onHide = { vm.hide(r) })
+                else vm.onShelf(r).let { have -> RecPoster(r, have, onOpen = { if (have != null) onOpenEntry(have.id) else details = r }, onAdd = { added(r) }, onHide = { vm.hide(r) }) }
             }
             if (st.hasMore && !st.loading) item(span = { GridItemSpan(maxLineSpan) }) {
                 LaunchedEffect(st.results.size) { vm.loadMore() }
@@ -474,19 +487,21 @@ private fun Badges(r: Rec, modifier: Modifier = Modifier) {
 
 /** A poster: the picture (tap for details) with ✕ (not for me) and + (plan to read / watch) on it, then its title. */
 @Composable
-private fun RecPoster(r: Rec, onOpen: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit) {
+private fun RecPoster(r: Rec, have: Comic?, onOpen: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen)) {
             CoverImage(r.title, r.cover, Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), initialsSize = 22)
             Badges(r, Modifier.matchParentSize())
+            // On your shelf: its status instead of the buttons.
+            if (have != null) ShelfTag(have, Modifier.align(Alignment.TopStart).padding(6.dp))
             // ✕ top left, + bottom right: big enough to tap, out of the way of the badges.
-            Box(
+            if (have == null) Box(
                 Modifier.align(Alignment.TopStart).padding(6.dp).size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     .background(Color.Black.copy(alpha = 0.6f)).clickable(onClick = onHide),
                 contentAlignment = Alignment.Center,
             ) { Text("✕", color = Color.White, fontWeight = FontWeight.Bold) }
-            Box(
+            if (have == null) Box(
                 Modifier.align(Alignment.BottomEnd).padding(6.dp).size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     .background(cs.primary).clickable(onClick = onAdd),
                 contentAlignment = Alignment.Center,
@@ -498,7 +513,7 @@ private fun RecPoster(r: Rec, onOpen: () -> Unit, onAdd: () -> Unit, onHide: () 
 
 /** A row: small picture (tap for details), title and one short line, + Plan and ✕. */
 @Composable
-private fun RecRow(r: Rec, plan: String, onOpen: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit) {
+private fun RecRow(r: Rec, plan: String, have: Comic?, onOpen: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(78.dp).clip(RoundedCornerShape(8.dp))) {
@@ -509,12 +524,24 @@ private fun RecRow(r: Rec, plan: String, onOpen: () -> Unit, onAdd: () -> Unit, 
             Text(r.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(r.kind.label.removeSuffix("s"), r.status, r.year?.toString()).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (have != null) ShelfTag(have)
+            else Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 ToonButton(onClick = onAdd, small = true, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("+ $plan", maxLines = 1) }
                 TextButton(onClick = onHide) { Text("Not for me") }
             }
         }
     }
+}
+
+/** "Reading", "Plan to read", "Completed", "Dropped", "On hold" (Watching… for shows): it's on your shelf. */
+@Composable
+private fun ShelfTag(c: Comic, modifier: Modifier = Modifier) {
+    val color = com.splishsplash.toonshelf.ui.theme.LocalStatusColors.current.of(c.status)
+    Text(
+        "✓ " + c.status.labelFor(c.kind),
+        modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1,
+    )
 }
 
 /** Everything about one suggestion, with what you can do: read it, plan it, wave it away, or see its page. */
