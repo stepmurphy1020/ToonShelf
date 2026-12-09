@@ -327,6 +327,8 @@ private fun DetailBody(comic: Comic, place: ShelfPlace?, seasons: List<Pair<Comi
     var askStart by remember { mutableStateOf<com.splishsplash.toonshelf.data.ReadSite?>(null) }
     // A reading site, searched for this title: in the site's own app when it has one.
     fun onSite(site: com.splishsplash.toonshelf.data.ReadSite) {
+        // Your saved page is on this site (or on its old address, name.to → name.ws): straight back to it there.
+        com.splishsplash.toonshelf.data.ReadSite.sameSitePage(comic.link, site.address)?.let { browse(it); return }
         if (!site.searchesItself) com.splishsplash.toonshelf.ui.components.copyTitle(context, comic.title)
         if (inApp && comic.kind == MediaKind.COMIC && com.splishsplash.toonshelf.ui.components.appFor(context, com.splishsplash.toonshelf.data.ReadSite.host(site.address)) == null) {
             readIn(site.searchUrl(comic.title)); return

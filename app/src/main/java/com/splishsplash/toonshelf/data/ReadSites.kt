@@ -35,6 +35,24 @@ data class ReadSite(val name: String, val address: String) {
 
         private fun withScheme(s: String) = if (s.contains("://")) s else "https://$s"
 
+        /** "comix.ws" → "comix": a site's name without its ending, to match the same site on another domain. */
+        private fun siteName(host: String) = host.split('.').let { if (it.size >= 2) it[it.size - 2] else it.first() }.lowercase()
+
+        /**
+         * [link] when it's a page on [siteAddress]'s site, moved to that address when the site has changed
+         * domains (name.to/title/x/chapter-45 → name.ws/title/x/chapter-45). Null when it's another site.
+         */
+        fun sameSitePage(link: String?, siteAddress: String): String? {
+            val l = link?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) } ?: return null
+            val from = host(l)
+            val to = host(siteAddress)
+            if (from.isEmpty() || to.isEmpty() || siteName(from) != siteName(to)) return null
+            if (from == to) return l
+            val u = runCatching { URI(l) }.getOrNull() ?: return null
+            return URI("https", to, u.rawPath?.ifEmpty { "/" } ?: "/", null).toString().substringBefore("?") +
+                (u.rawQuery?.let { "?$it" } ?: "") + (u.rawFragment?.let { "#$it" } ?: "")
+        }
+
         private val SEARCH_KEYS = listOf("q", "query", "keyword", "keywords", "search", "s", "k", "term", "title", "name", "w", "word")
 
         /**
