@@ -53,7 +53,9 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
     val site = remember { mutableStateOf(ReadSite.host(url).takeUnless(::isSearch)) }
     fun sameSite(h: String, s: String): Boolean {
         fun base(x: String) = x.split('.').takeLast(2).joinToString(".")
-        return h == s || h.endsWith(".$s") || base(h) == base(s)
+        // The same name on another ending (name.to → name.li / .ws / .st): sites that move domains.
+        fun name(x: String) = x.split('.').let { if (it.size >= 2) it[it.size - 2] else it.first() }
+        return h == s || h.endsWith(".$s") || base(h) == base(s) || name(h) == name(s)
     }
 
     // Only pages on the reading site itself (secure ones) become the title's link: never an ad or tracker.
@@ -117,6 +119,8 @@ fun ReaderScreen(comicId: Long, url: String, onClose: () -> Unit) {
                             if (isSearch(h)) return false
                             val s = site.value
                             if (s == null) { site.value = h; return false } // first page after the search: that's the site
+                            // The site sent you to its new address (a redirect, not a tap): that's the site now.
+                            if (request.isRedirect && !request.hasGesture()) { site.value = h; return false }
                             // Anywhere else (an ad, a tracker): stay where you are.
                             return !sameSite(h, s)
                         }
