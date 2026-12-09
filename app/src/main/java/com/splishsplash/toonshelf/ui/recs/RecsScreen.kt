@@ -441,6 +441,7 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishspl
             onRead = { site ->
                 // Reading it now: it goes on your shelf as Reading, then the site opens (in its app when it has one).
                 details = null
+                if (!site.searchesItself) com.splishsplash.toonshelf.ui.components.copyTitle(context, r.title)
                 val host = com.splishsplash.toonshelf.data.ReadSite.host(site.address)
                 // Inside ToonShelf's reader (no address bar) unless the site has its own app (Webtoon, Tapas…).
                 val inReader = vm.readInApp.value && com.splishsplash.toonshelf.ui.components.appFor(context, host) == null

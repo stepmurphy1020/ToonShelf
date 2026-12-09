@@ -67,6 +67,11 @@ fun openReadingLink(context: Context, link: String, siteHost: String? = null, ti
  * no address bar). Firefox has no official way for other apps to do this, so it may not work on
  * every version; returns false when it didn't.
  */
+fun copyTitle(context: Context, title: String) {
+    (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText("title", title))
+    Toast.makeText(context, "$title copied: paste it into the site's search", Toast.LENGTH_LONG).show()
+}
+
 fun openFirefoxWebApp(context: Context, url: String): Boolean {
     val firefoxes = listOf("org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix")
     val installed = firefoxes.firstOrNull { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess } ?: return false

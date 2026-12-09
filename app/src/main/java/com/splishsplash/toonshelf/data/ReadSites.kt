@@ -18,9 +18,12 @@ data class ReadSite(val name: String, val address: String) {
             // In the path (/search/{title}) a space is %20; in the query, +.
             if (address.indexOf("{title}") < address.indexOf('?').let { if (it < 0) Int.MAX_VALUE else it }) e.replace("+", "%20") else e
         }))
-        // DuckDuckGo's backslash search opens the first result straight away: the comic's page on that site.
-        return "https://duckduckgo.com/?q=" + URLEncoder.encode("\\site:${host(address)} $t", "UTF-8")
+        // Just the site: its home page (search engines miss new and moved sites); the title is copied for its search.
+        return "https://${host(address)}/"
     }
+
+    /** Whether the site is searched for the title itself (a search link), not just opened. */
+    val searchesItself: Boolean get() = "{title}" in address
 
     companion object {
         /** Ready-made sites with a working search link. */

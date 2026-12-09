@@ -758,8 +758,8 @@ private fun ReadSitesCard(prefs: com.splishsplash.toonshelf.AppPrefs) {
     ToonCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Tip(
-                "Read now on a comic with no link opens your first site, already searched for its title. Add a site by its address " +
-                    "(it jumps to that site's first match) or by its search link with {title} where the title goes.",
+                "Read now on a comic with no link opens your first site, already searched for its title. Add a site by its search page " +
+                    "(search it for any title and paste the results page: it searches the site itself) or just its address (it opens the site with the title copied, ready to paste).",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             sites.forEachIndexed { i, s ->
