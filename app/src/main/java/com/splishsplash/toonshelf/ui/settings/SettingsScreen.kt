@@ -809,13 +809,19 @@ private fun ReadSitesCard(prefs: com.splishsplash.toonshelf.AppPrefs) {
                         placeholder = { Text("example.com") },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri))
                     OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true)
-                    Text("Tip: for a search link, search the site for any title, copy the address, and put {title} where that title was.",
+                    Text("Best: search the site for any title, copy the address of the results page, and paste it here. ToonShelf then searches the site itself for each title. Adding a site you already have replaces it.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             confirmButton = {
                 ToonButton(onClick = {
-                    prefs.setReadSites(sites + com.splishsplash.toonshelf.data.ReadSite(name.trim().ifEmpty { com.splishsplash.toonshelf.data.ReadSite.nameFor(address) }, address))
+                    val a = com.splishsplash.toonshelf.data.ReadSite.searchTemplate(address)
+                    val n = name.trim().ifEmpty { com.splishsplash.toonshelf.data.ReadSite.nameFor(a) }
+                    // The same site again (now with its search link): replaces the old one, in its place.
+                    val h = com.splishsplash.toonshelf.data.ReadSite.host(a)
+                    val i = sites.indexOfFirst { com.splishsplash.toonshelf.data.ReadSite.host(it.address) == h }
+                    val site = com.splishsplash.toonshelf.data.ReadSite(n, a)
+                    prefs.setReadSites(if (i >= 0) sites.toMutableList().also { it[i] = site } else sites + site)
                     adding = false
                 }, enabled = address.contains('.'), small = true) { Text("Add") }
             },

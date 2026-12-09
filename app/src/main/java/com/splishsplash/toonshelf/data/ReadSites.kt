@@ -14,7 +14,10 @@ data class ReadSite(val name: String, val address: String) {
     /** Where to go to find [title] on this site. */
     fun searchUrl(title: String): String {
         val t = title.trim()
-        if ("{title}" in address) return withScheme(address.replace("{title}", URLEncoder.encode(t, "UTF-8")))
+        if ("{title}" in address) return withScheme(address.replace("{title}", URLEncoder.encode(t, "UTF-8").let { e ->
+            // In the path (/search/{title}) a space is %20; in the query, +.
+            if (address.indexOf("{title}") < address.indexOf('?').let { if (it < 0) Int.MAX_VALUE else it }) e.replace("+", "%20") else e
+        }))
         // DuckDuckGo's backslash search opens the first result straight away: the comic's page on that site.
         return "https://duckduckgo.com/?q=" + URLEncoder.encode("\\site:${host(address)} $t", "UTF-8")
     }
@@ -28,6 +31,31 @@ data class ReadSite(val name: String, val address: String) {
         )
 
         private fun withScheme(s: String) = if (s.contains("://")) s else "https://$s"
+
+        private val SEARCH_KEYS = listOf("q", "query", "keyword", "keywords", "search", "s", "k", "term", "title", "name", "w", "word")
+
+        /**
+         * A pasted search page → a search link: "site.ws/search?q=solo+leveling" → "site.ws/search?q={title}".
+         * Also "/search/solo-leveling" in the path. Anything else (a plain address) comes back as it was.
+         */
+        fun searchTemplate(pasted: String): String {
+            val a = pasted.trim()
+            if ("{title}" in a || !a.contains('/')) return a
+            val q = a.substringAfter('?', "").substringBefore('#')
+            if (q.isNotEmpty()) {
+                val params = q.split('&').map { it.substringBefore('=') to it.substringAfter('=', "") }
+                val key = params.firstOrNull { (k, v) -> k.lowercase() in SEARCH_KEYS && v.isNotEmpty() }?.first
+                if (key != null) {
+                    val rebuilt = params.joinToString("&") { (k, v) -> if (k == key) "$k={title}" else if (v.isEmpty()) k else "$k=$v" }
+                    return a.substringBefore('?') + "?" + rebuilt
+                }
+            }
+            val path = a.substringBefore('?').substringBefore('#')
+            Regex("""/search/[^/]+/?$""", RegexOption.IGNORE_CASE).find(path)?.let { m ->
+                return path.substring(0, m.range.first) + "/search/{title}"
+            }
+            return a
+        }
 
         /** "https://www.example.com/series?x" or "example.com" → "example.com". */
         fun host(address: String): String = runCatching { URI(withScheme(address.trim())).host }.getOrNull()
