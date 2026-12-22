@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -333,8 +334,12 @@ class RecsViewModel(private val c: AppContainer, val section: Section, startQuer
         _state.value = _state.value.copy(results = _state.value.results.filter { it.key != r.key })
     }
 
+    val hiddenKeys = c.prefs.recsHidden
+    fun hiddenTitles() = c.prefs.recHiddenTitles()
+    fun unhide(keys: Set<String>?) { c.prefs.unhideRecs(keys); load() }
+
     fun hide(r: Rec) {
-        c.prefs.hideRec(r.key)
+        c.prefs.hideRec(r.key, r.title)
         _state.value = _state.value.copy(results = _state.value.results.filter { it.key != r.key })
     }
 }
@@ -359,8 +364,41 @@ fun RecsScreen(vm: RecsViewModel, onBack: () -> Unit, onAddDraft: (com.splishspl
     val sites by vm.readSites.collectAsStateWithLifecycle()
     fun added(r: Rec) = vm.add(r) { t -> Toast.makeText(context, "$t added to $plan", Toast.LENGTH_SHORT).show() }
 
+    val hiddenNow by vm.hiddenKeys.collectAsStateWithLifecycle()
+    var showHidden by remember { mutableStateOf(false) }
+    if (showHidden) {
+        val titles = remember(hiddenNow) { vm.hiddenTitles() }
+        val named = hiddenNow.filter { it in titles }.sortedBy { titles[it]!!.lowercase() }
+        val unnamed = hiddenNow.size - named.size
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showHidden = false },
+            title = { Text("Hidden (${hiddenNow.size})") },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    if (hiddenNow.isEmpty()) item { Text("Nothing hidden.") }
+                    items(named.size) { i ->
+                        val k = named[i]
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(titles[k]!!, Modifier.weight(1f), maxLines = 2)
+                            androidx.compose.material3.TextButton(onClick = { vm.unhide(setOf(k)) }) { Text("Bring back") }
+                        }
+                    }
+                    if (unnamed > 0) item {
+                        Text("$unnamed more hidden before names were saved. Bring all back to see them again.",
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { showHidden = false }) { Text("Done") } },
+            dismissButton = {
+                if (hiddenNow.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { vm.unhide(null); showHidden = false }) { Text("Bring all back") }
+            },
+        )
+    }
+
     Scaffold(containerColor = cs.background, topBar = {
         BackBar(title, onBack) {
+            if (hiddenNow.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { showHidden = true }) { Text("Hidden (${hiddenNow.size})") }
             androidx.compose.material3.IconButton(onClick = { asList = !asList }) {
                 androidx.compose.material3.Icon(
                     if (asList) com.splishsplash.toonshelf.ui.components.ShelfIcons.Grid else com.splishsplash.toonshelf.ui.components.ShelfIcons.Sets,

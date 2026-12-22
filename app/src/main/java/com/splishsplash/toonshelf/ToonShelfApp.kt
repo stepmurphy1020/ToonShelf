@@ -351,9 +351,22 @@ class AppPrefs(context: Context) {
     /** Recommendations you said "Not for me" to ("anilist:123", "tmdb-tv:45"). */
     private val _recsHidden = MutableStateFlow(prefs.getStringSet("recsHidden", emptySet())!!.toSet())
     val recsHidden: StateFlow<Set<String>> = _recsHidden.asStateFlow()
-    fun hideRec(key: String) {
+    /** Their titles, for the Hidden list (key → title; ones hidden before 1.32.9 have none). */
+    fun recHiddenTitles(): Map<String, String> = runCatching {
+        val o = org.json.JSONObject(prefs.getString("recsHiddenTitles", null) ?: "{}")
+        o.keys().asSequence().associateWith { o.optString(it) }
+    }.getOrDefault(emptyMap())
+    fun hideRec(key: String, title: String? = null) {
         val next = _recsHidden.value + key
-        prefs.edit().putStringSet("recsHidden", next).apply()
+        val titles = org.json.JSONObject(recHiddenTitles()).apply { if (!title.isNullOrBlank()) put(key, title) }
+        prefs.edit().putStringSet("recsHidden", next).putString("recsHiddenTitles", titles.toString()).apply()
+        _recsHidden.value = next
+    }
+    /** Brings hidden recommendations back ([keys]; all of them when null). */
+    fun unhideRecs(keys: Set<String>? = null) {
+        val next = if (keys == null) emptySet() else _recsHidden.value - keys
+        val titles = org.json.JSONObject(recHiddenTitles().filterKeys { it in next })
+        prefs.edit().putStringSet("recsHidden", next).putString("recsHiddenTitles", titles.toString()).apply()
         _recsHidden.value = next
     }
 
